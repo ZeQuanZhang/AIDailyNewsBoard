@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & Local Private Overrides (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+mobile/.env
+mobile/.env.*
+deploy/*.override.yml
+deploy/*.local/
+
+# Runtime Data & Generated Editions
+data/
+*.db
+*.db-shm
+*.db-wal
+*.pdf
+
+# Frontend & Mobile Generated Build Artifacts
+node_modules/
+mobile/dist/
+*.tsbuildinfo
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/local.properties
+mobile/android/app/src/main/assets/public/
+mobile/android/app/src/main/assets/capacitor.config.json
+mobile/android/capacitor-cordova-android-plugins/
+*.apk
+*.aab
+
+# OS
+.DS_Store
+Thumbs.db

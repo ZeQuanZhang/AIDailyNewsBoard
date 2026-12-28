@@ -1,0 +1,241 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   《AI观察》数字报刊语义设计令牌系统（Broadsheet Semantic Design Tokens）
+   严格区分日间冷灰纸张（#FAFBFD）与夜间深墨石板（#0F172A），正文对比度均 >= 7:1
+   ========================================================================== */
+:root,
+[data-theme="light"] {
+  --bg-paper: #FAFBFD;
+  --bg-elevated: #FFFFFF;
+  --bg-subtle: #EEF2F6;
+  --bg-scrim: rgba(15, 23, 42, 0.48);
+  --text-ink: #1E293B;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --border-strong: #1E293B;
+  --border-rule: #CBD5E1;
+  --border-hairline: #E2E8F0;
+  --accent-red: #C0392B;
+  --accent-red-soft: rgba(192, 57, 43, 0.10);
+}
+
+[data-theme="dark"] {
+  --bg-paper: #0F172A;
+  --bg-elevated: #172033;
+  --bg-subtle: #1E293B;
+  --bg-scrim: rgba(2, 6, 23, 0.74);
+  --text-ink: #E2E8F0;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --border-strong: #CBD5E1;
+  --border-rule: #334155;
+  --border-hairline: #1E293B;
+  --accent-red: #E05A47;
+  --accent-red-soft: rgba(224, 90, 71, 0.16);
+}
+
+/* 三档正文字号与行距阶梯（紧凑 / 标准 / 舒朗） */
+:root,
+[data-font-scale="standard"] {
+  --story-body-size: 16px;
+  --story-line-height: 1.78;
+  --story-title-size: 17.5px;
+  --story-lead-size: 20.5px;
+}
+
+[data-font-scale="compact"] {
+  --story-body-size: 14.5px;
+  --story-line-height: 1.70;
+  --story-title-size: 16px;
+  --story-lead-size: 18.5px;
+}
+
+[data-font-scale="relaxed"] {
+  --story-body-size: 17.5px;
+  --story-line-height: 1.85;
+  --story-title-size: 19px;
+  --story-lead-size: 22px;
+}
+
+html,
+body {
+  background-color: var(--bg-paper);
+  color: var(--text-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.newspaper-serif {
+  font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif", "Droid Serif", Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.story-body-copy {
+  font-size: var(--story-body-size);
+  line-height: var(--story-line-height);
+  color: var(--text-ink);
+  text-align: justify;
+}
+
+.story-title-copy {
+  font-size: var(--story-title-size);
+  line-height: 1.36;
+}
+
+.story-lead-copy {
+  font-size: var(--story-lead-size);
+  line-height: 1.34;
+}
+
+/* ==========================================================================
+   外层导读卡片流中的迷你可视化外露容器（好奇心日报风格图表先行预览）
+   ========================================================================== */
+.card-visual-preview {
+  max-height: 138px;
+  overflow: hidden;
+  position: relative;
+  pointer-events: none;
+  background-color: var(--bg-paper);
+  border: 1px solid var(--border-hairline);
+  padding: 6px 8px;
+}
+
+.card-visual-preview .editorial-chart,
+.card-visual-preview .three-line-wrap {
+  margin: 0;
+}
+
+.card-visual-preview::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  background: linear-gradient(to bottom, transparent, var(--bg-paper));
+}
+
+/* ==========================================================================
+   《经济学人》风格内联矢量 SVG 图表与报刊三线表双主题自适应样式
+   ========================================================================== */
+.editorial-chart {
+  margin: 14px 0 10px 0;
+  width: 100%;
+  overflow-x: auto;
+}
+
+.editorial-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 夜间深墨模式下自动重映射服务端内联 SVG 的背景、网格、文字与强调色 */
+[data-theme="dark"] .editorial-chart svg rect[fill="#FAFBFD"] {
+  fill: #172033;
+}
+
+[data-theme="dark"] .editorial-chart svg text[fill="#1E293B"] {
+  fill: #E2E8F0;
+}
+
+[data-theme="dark"] .editorial-chart svg text[fill="#64748B"] {
+  fill: #94A3B8;
+}
+
+[data-theme="dark"] .editorial-chart svg line[stroke="#E2E8F0"] {
+  stroke: #334155;
+}
+
+[data-theme="dark"] .editorial-chart svg rect[fill="#334155"],
+[data-theme="dark"] .editorial-chart svg circle[fill="#334155"] {
+  fill: #64748B;
+}
+
+[data-theme="dark"] .editorial-chart svg rect[fill="#C0392B"],
+[data-theme="dark"] .editorial-chart svg circle[fill="#C0392B"],
+[data-theme="dark"] .editorial-chart svg text[fill="#C0392B"] {
+  fill: #E05A47;
+}
+
+.three-line-wrap {
+  margin: 14px 0 10px 0;
+  overflow-x: auto;
+}
+
+.three-line-caption {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-ink);
+  margin-bottom: 6px;
+  border-left: 3px solid var(--accent-red);
+  padding-left: 8px;
+}
+
+.three-line-table {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 2px solid var(--border-strong);
+  font-size: 12.5px;
+  line-height: 1.52;
+}
+
+.three-line-table thead th {
+  border-bottom: 1px solid var(--border-strong);
+  padding: 7px 8px;
+  text-align: left;
+  font-weight: 700;
+  color: var(--text-ink);
+  white-space: nowrap;
+}
+
+.three-line-table tbody td {
+  padding: 6.5px 8px;
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--text-ink);
+  vertical-align: top;
+}
+
+.three-line-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.three-line-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 5px;
+}
+
+/* 微信读书风格底部无级盲狙拖动滑杆定制轨道 */
+input[type="range"].deck-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  background: var(--bg-subtle);
+  outline: none;
+}
+
+input[type="range"].deck-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--bg-elevated);
+  border: 2.5px solid var(--accent-red);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}

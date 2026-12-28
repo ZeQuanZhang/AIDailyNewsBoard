@@ -1,0 +1,48 @@
+name: ai-observer
+
+# 针对 1~2GiB 轻量 Linux 云服务器设置了明确的内存上限与内网端口隔离：
+# - 对外仅暴露 8787（AI观察日报 API，受 Bearer Token 保护）
+# - 127.0.0.1:4000 仅绑定宿主机回环网卡（WeWe-RSS 首次扫码管理需通过 SSH 本地端口转发访问）
+
+services:
+  wewe-rss:
+    image: cooderl/wewe-rss-sqlite:latest
+    container_name: ai-observer-wewe-rss
+    restart: unless-stopped
+    mem_limit: 160m
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      - DATABASE_TYPE=sqlite
+      - AUTH_CODE=${APP_API_TOKEN:-change-me}
+      - MAX_REQUEST_PER_MINUTE=30
+    volumes:
+      - ../data/wewe-rss:/app/data
+    networks:
+      - observer_net
+
+  ai-observer:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: ai-observer-backend:latest
+    container_name: ai-observer-api
+    restart: unless-stopped
+    mem_limit: 384m
+    ports:
+      - "${APP_PORT:-8787}:8787"
+    env_file:
+      - ../.env
+    environment:
+      - APP_HOST=0.0.0.0
+      - APP_PORT=8787
+      - DATA_DIR=/app/data
+      - WEWE_RSS_BASE_URL=${WEWE_RSS_BASE_URL:-http://wewe-rss:4000}
+    volumes:
+      - ../data:/app/data
+    networks:
+      - observer_net
+
+networks:
+  observer_net:
+    driver: bridge

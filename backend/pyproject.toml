@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-observer"
+version = "0.1.0"
+description = "全球 AI 情报采集、跨期去重合稿与 A4 印刷级早晚报生成服务"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "httpx[socks]>=0.27.2",
+    "tenacity>=9.0.0",
+    "feedparser>=6.0.11",
+    "trafilatura>=1.12.2",
+    "beautifulsoup4>=4.12.3",
+    "apscheduler>=3.10.4",
+    "jinja2>=3.1.4",
+    "weasyprint>=62.3",
+    "google-genai>=3.8.0",
+    "openai>=1.55.0",
+    "anthropic>=0.40.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+ai-observer = "ai_observer.main:cli_entry"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_observer"]
