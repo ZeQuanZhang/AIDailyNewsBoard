@@ -66,8 +66,13 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.reel-scroller {
-  overscroll-behavior-y: none;
+.reel-stage {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.reel-inner {
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
 }
 
