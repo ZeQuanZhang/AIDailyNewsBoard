@@ -37,23 +37,78 @@ STOP_LATIN = {
 }
 
 GENERIC_ORG_ENTITIES = {
-    "openai", "anthropic", "google", "deepmind", "meta", "microsoft", "nvidia",
-    "apple", "amazon", "xai", "mistral", "huggingface", "hugging face",
+    "openai", "anthropic", "google", "deepmind", "google deepmind", "meta", "microsoft",
+    "nvidia", "apple", "amazon", "aws", "xai", "mistral", "huggingface", "hugging face",
+    "deepseek", "qwen", "claude", "gemini", "gpt", "grok",
     "阿里", "阿里巴巴", "阿里云", "腾讯", "字节", "字节跳动", "百度", "华为",
     "英伟达", "微软", "谷歌", "苹果", "特斯拉", "智谱", "月之暗面",
 }
 
+GENERIC_CONCEPT_ENTITIES = {
+    "benchmark", "pricing", "cloud", "model", "models", "agent", "agents",
+    "open-source", "opensource", "safety", "reasoning", "coding", "training",
+    "research", "enterprise", "platform", "inference", "api", "llm", "agi",
+    "开源", "大模型", "智能体", "推理", "训练", "算力", "芯片", "定价", "安全",
+}
+
 
 def _is_specific_release_entity(ent_token: str) -> bool:
-    """判断 ent:xxx 特征是否属于具体模型版本或专有产品标识（排除宽泛大公司名）。"""
+    """判断 ent:xxx 特征是否属于具体模型版本或专有项目标识（排除宽泛大公司名与通用概念词）。"""
     if not ent_token.startswith("ent:"):
         return False
     raw = ent_token[4:].strip()
-    if raw in GENERIC_ORG_ENTITIES:
+    if raw in GENERIC_ORG_ENTITIES or raw in GENERIC_CONCEPT_ENTITIES:
         return False
-    if any(ch.isdigit() for ch in raw) or "-" in raw:
+    if any(ch.isdigit() for ch in raw):
         return True
-    return len(raw) >= 6
+    if "-" in raw and len(raw) >= 4:
+        return True
+    return False
+
+
+def _has_disjoint_primary_orgs(shingles_a: set[str], shingles_b: set[str]) -> bool:
+    """判断两篇稿件是否分属完全无交集的不同头部厂商/主角，避免向量相似度误将不同公司新闻硬合并。"""
+    orgs_a = {t[4:] for t in shingles_a if t.startswith("ent:") and t[4:] in GENERIC_ORG_ENTITIES}
+    orgs_b = {t[4:] for t in shingles_b if t.startswith("ent:") and t[4:] in GENERIC_ORG_ENTITIES}
+    return bool(orgs_a and orgs_b and orgs_a.isdisjoint(orgs_b))
+
+
+def match_entity_with_boundary(term_lower: str, text_lower: str) -> bool:
+    """对纯英文/数字词强制词边界匹配（防 NSA 误命中 transaction），中文词执行精确包含匹配。"""
+    if not term_lower or not text_lower:
+        return False
+    if re.fullmatch(r"[a-z0-9][a-z0-9._+-]*", term_lower):
+        pattern = rf"(?<![a-z0-9]){re.escape(term_lower)}(?![a-z0-9])"
+        return bool(re.search(pattern, text_lower))
+    return term_lower in text_lower
+
+
+def score_timeline_relevance(clean_terms: list[str], headline: str, entities: list[str]) -> int:
+    """仅基于标题与核心实体列表计算跨期事件脉络得分，彻底过滤正文中顺口提及大厂的噪声。"""
+    hl_lower = headline.lower()
+    ent_lower = " | ".join(e.lower() for e in entities)
+    score = 0
+    specific_hits = 0
+    title_generic_hits = 0
+
+    for term in clean_terms:
+        is_generic = term in GENERIC_ORG_ENTITIES or term in GENERIC_CONCEPT_ENTITIES
+        in_title = match_entity_with_boundary(term, hl_lower)
+        in_ent = match_entity_with_boundary(term, ent_lower)
+        if not in_title and not in_ent:
+            continue
+        if not is_generic:
+            specific_hits += 1
+            score += 6 if in_title else 4
+        elif in_title:
+            title_generic_hits += 1
+            score += 2
+        else:
+            score += 1
+
+    if specific_hits >= 1 or title_generic_hits >= 2:
+        return score
+    return 0
 
 
 def build_bilingual_shingles(text: str, entities: list[str] | None = None) -> set[str]:
@@ -119,11 +174,16 @@ def combined_event_similarity(
     vec_a: list[float] | None = None,
     vec_b: list[float] | None = None,
 ) -> float:
-    """融合特征指纹 Jaccard 与云端向量余弦得分，判定两条资讯是否指向同一具体事件。"""
+    """融合特征指纹 Jaccard 与云端向量余弦得分，严格防止不同厂商独立事件因泛向量相似被误合并。"""
+    if _has_disjoint_primary_orgs(shingles_a, shingles_b):
+        return 0.0
     j_score = jaccard_similarity(shingles_a, shingles_b)
     if vec_a and vec_b and len(vec_a) == len(vec_b):
         c_score = cosine_similarity(vec_a, vec_b)
-        return max(j_score, 0.45 * j_score + 0.55 * c_score)
+        # 必须具备基本字面/实体交集，才允许向量高余弦参与同事件归并
+        if j_score < 0.18 and c_score < 0.88:
+            return j_score
+        return max(j_score, 0.50 * j_score + 0.50 * c_score)
     return j_score
 
 
@@ -199,7 +259,7 @@ def cluster_and_reconcile_events(
         best_sim = 0.0
         for idx, cl in enumerate(raw_clusters):
             sim = combined_event_similarity(shingles, cl["shingles"], vec, cl["vec"])
-            threshold = 0.62 if (vec and cl["vec"]) else 0.28
+            threshold = 0.72 if (vec and cl["vec"]) else 0.30
             if sim >= threshold and sim > best_sim:
                 best_sim = sim
                 best_idx = idx
@@ -260,7 +320,7 @@ def cluster_and_reconcile_events(
             sim = combined_event_similarity(
                 group["shingles"], prior["shingles"], use_vec, prior["embedding"]
             )
-            threshold = 0.65 if (use_vec and prior["embedding"]) else 0.32
+            threshold = 0.72 if (use_vec and prior["embedding"]) else 0.34
             if sim >= threshold and sim > best_prior_sim:
                 best_prior_sim = sim
                 matched_prior = prior
@@ -270,6 +330,18 @@ def cluster_and_reconcile_events(
         combined_text = "\n".join(a.content[:1200] for a in group_arts[:3])
 
         if matched_prior is not None:
+            # 若本事件簇的全部原文链接已在往期发过（零新增链接），直接硬拦截，严禁重复刊发为假「续报」
+            if group_urls.issubset(matched_prior["urls"]):
+                for a in group_arts:
+                    filtered.append(
+                        FilteredItemAudit(
+                            title=a.title,
+                            source_name=a.source_name,
+                            url=a.url,
+                            reason=f"跨期已刊相同原文链接（往期已报：{matched_prior['headline'][:28]}）",
+                        )
+                    )
+                continue
             if not has_substantive_new_facts(combined_text, merged_metrics, matched_prior["summary"]):
                 for a in group_arts:
                     filtered.append(

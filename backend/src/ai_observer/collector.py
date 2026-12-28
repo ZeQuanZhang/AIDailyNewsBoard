@@ -140,6 +140,34 @@ def passes_broad_ai_filter(source: SourceConfig, title: str, content: str) -> bo
     return bool(AI_BROAD_KEYWORDS.search(sample))
 
 
+def extract_html_published_at(page_html: str, url: str, fallback: datetime) -> datetime:
+    """从网页元数据（trafilatura / meta / time）提取文章真实发布日期，防止历史旧博文混入今日窗口。"""
+    try:
+        meta = trafilatura.extract_metadata(page_html, default_url=url)
+        if meta is not None and getattr(meta, "date", None):
+            raw_date = str(meta.date).strip()[:10]
+            parsed = datetime.strptime(raw_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if parsed.date() == fallback.date():
+                return fallback
+            return parsed.replace(hour=12, minute=0, second=0)
+    except Exception:
+        pass
+    iso_match = re.search(
+        r'(?:article:published_time|datePublished)["\'\s:=]+["\']?(\d{4}-\d{2}-\d{2})',
+        page_html,
+        re.IGNORECASE,
+    )
+    if iso_match:
+        try:
+            parsed = datetime.strptime(iso_match.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if parsed.date() == fallback.date():
+                return fallback
+            return parsed.replace(hour=12, minute=0, second=0)
+        except ValueError:
+            pass
+    return fallback
+
+
 class NewsCollector:
     """支持国内直连与海外代理双通道并发拉取的多源情报采集器。"""
 
@@ -283,6 +311,8 @@ class NewsCollector:
                 if urlparse(href).netloc != base_host or href == canonicalize_url(source.url):
                     continue
                 path = urlparse(href).path.lower()
+                if any(bad in path for bad in ("/tag/", "/tags/", "/topic/", "/topics/", "/category/", "/features", "/author/")):
+                    continue
                 if not any(seg in path for seg in ("/news/", "/post/", "/papers/", "/blog/", "/detail/", "/p/", "/zh-cn/news")):
                     continue
                 title = " ".join(a_tag.get_text(" ").split()).strip()
@@ -320,7 +350,7 @@ class NewsCollector:
                         authority_tier=source.authority_tier,
                         title=title,
                         url=link,
-                        published_at=now,
+                        published_at=extract_html_published_at(page_html, link, now),
                         fetched_at=now,
                         content=body[:12000],
                         outbound_links=extract_outbound_primary_links(page_html, link),

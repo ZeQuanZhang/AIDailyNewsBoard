@@ -62,7 +62,13 @@ html,
 body {
   background-color: var(--bg-paper);
   color: var(--text-ink);
+  overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.reel-scroller {
+  overscroll-behavior-y: none;
+  -webkit-overflow-scrolling: touch;
 }
 
 .newspaper-serif {

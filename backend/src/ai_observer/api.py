@@ -18,6 +18,7 @@ from typing import AsyncIterator
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
@@ -77,6 +78,7 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -153,9 +155,9 @@ def create_app(
         exclude_story: str = Query(default=""),
         limit: int = Query(default=20, ge=1, le=50),
     ) -> list[StorySearchHit]:
-        """按逗号分隔的实体或主题词串起跨期历史关联报道时间线，供「续报/脉络串读」使用。"""
+        """按逗号分隔的实体或主题词精准串起同事件历史脉络（剔除大厂泛词正文噪声）。"""
         parsed_terms = [t.strip() for t in terms.split(",") if len(t.strip()) >= 2]
-        return store.search_stories_across_editions(
+        return store.find_story_timeline(
             terms=parsed_terms,
             exclude_edition_id=exclude_edition,
             exclude_story_id=exclude_story,

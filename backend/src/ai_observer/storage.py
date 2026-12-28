@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Iterator
 
 from ai_observer.config import RuntimeLLMSettings
+from ai_observer.dedup import score_timeline_relevance
 from ai_observer.models import (
     EditionSummary,
     NewspaperEdition,
@@ -351,6 +352,59 @@ class ObserverStore:
                     if len(hits) >= limit:
                         return hits
         return hits
+
+    def find_story_timeline(
+        self,
+        terms: list[str],
+        exclude_edition_id: str = "",
+        exclude_story_id: str = "",
+        limit: int = 12,
+    ) -> list[StorySearchHit]:
+        """按专有实体加权与词边界精准检索同事件历史脉络，彻底剔除泛用大厂词正文噪声。"""
+        seen: set[str] = set()
+        clean_terms: list[str] = []
+        for raw in terms:
+            t = raw.strip().lower()
+            if len(t) >= 2 and t not in seen:
+                seen.add(t)
+                clean_terms.append(t)
+        if not clean_terms:
+            return []
+
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT full_json, created_ts FROM editions ORDER BY created_ts DESC LIMIT 90"
+            ).fetchall()
+
+        scored: list[tuple[int, int, float, StorySearchHit]] = []
+        for row in rows:
+            ed = NewspaperEdition.model_validate_json(row["full_json"])
+            is_prior_edition = 1 if (exclude_edition_id and ed.id != exclude_edition_id) else 0
+            created_ts = float(row["created_ts"] or 0.0)
+            for st in ed.stories:
+                if ed.id == exclude_edition_id and st.id == exclude_story_id:
+                    continue
+                rel_score = score_timeline_relevance(clean_terms, st.headline, st.entities)
+                if rel_score < 4:
+                    continue
+                excerpt = st.paragraphs[0][:130] + ("…" if st.paragraphs and len(st.paragraphs[0]) > 130 else "")
+                hit = StorySearchHit(
+                    edition_id=ed.id,
+                    edition_title=ed.title,
+                    edition_type=ed.edition_type,
+                    issue_date=ed.issue_date,
+                    story_id=st.id,
+                    dimension=st.dimension,
+                    followup_tag=st.followup_tag,
+                    dateline=st.dateline,
+                    headline=st.headline,
+                    excerpt=excerpt,
+                )
+                # 排序优先级：相关性高优先 > 往期前情优先于同刊关联 > 出刊时间倒序
+                scored.append((rel_score, is_prior_edition, created_ts, hit))
+
+        scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        return [item[3] for item in scored[:limit]]
 
     def get_runtime_llm(self, default: RuntimeLLMSettings) -> RuntimeLLMSettings:
         """读取持久化在数据库中的运行时三槽位大模型配置，未设置时返回默认值。"""
