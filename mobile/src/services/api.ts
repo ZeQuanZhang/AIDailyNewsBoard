@@ -51,6 +51,11 @@ async function requestJson<T>(
       throw new Error(`服务响应异常 (${resp.status}): ${errBody.slice(0, 120)}`);
     }
     return (await resp.json()) as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('拉取超时，请检查网络连通性后点击刷新重试');
+    }
+    throw err;
   } finally {
     window.clearTimeout(timer);
   }
@@ -66,12 +71,12 @@ export async function checkServerHealth(
 }
 
 /**
- * 拉取最新出刊的一期完整报纸数据。
+ * 拉取最新出刊的一期完整报纸数据（含长刊大 JSON 宽松超时保护）。
  */
 export async function fetchLatestEdition(
   conn: ConnectionSettings
 ): Promise<NewspaperEdition | null> {
-  return requestJson<NewspaperEdition | null>(conn, '/api/editions/latest');
+  return requestJson<NewspaperEdition | null>(conn, '/api/editions/latest', {}, 45000);
 }
 
 /**
@@ -92,7 +97,12 @@ export async function fetchEditionById(
   conn: ConnectionSettings,
   editionId: string
 ): Promise<NewspaperEdition> {
-  return requestJson<NewspaperEdition>(conn, `/api/editions/${encodeURIComponent(editionId)}`);
+  return requestJson<NewspaperEdition>(
+    conn,
+    `/api/editions/${encodeURIComponent(editionId)}`,
+    {},
+    45000
+  );
 }
 
 /**

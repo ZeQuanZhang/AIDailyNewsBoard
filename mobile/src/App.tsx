@@ -3,8 +3,8 @@
  *
  * 统筹管理：
  * 1. 日夜纸媒主题、安卓系统状态栏反色同步与三档字号阶梯的全局注入。
- * 2. 读报主视图原地保活（跨 Tab 切换不卸载不丢滚动与翻牌位置）及早报/晚报动态互切。
- * 3. 小米 HyperOS 边缘侧滑返回逐层消费栈（弹窗 → 悬浮目录 → 翻牌舱退回卡片流 → 回读报首页 → 双滑退出）。
+ * 2. 读报主视图原地保活与跨 Tab 独立滚动条记忆（切回读报精准停在原位、切至其余 Tab 置顶不切顶栏）。
+ * 3. 单篇沉浸精读页自动隐藏底部一级导航栏，消除双底栏堆叠；联动小米 HyperOS 边缘侧滑返回栈。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +12,7 @@ import type {
   BookmarkedClipping, CompiledStory, ConnectionSettings, DimensionKey,
   EditionSummary, NewspaperEdition, PrimaryTab, ReaderEntryMode, ReaderPreferences,
 } from './types';
+import { findCounterpartEdition } from './types';
 import { fetchEditionById, fetchEditionList, fetchLatestEdition } from './services/api';
 import {
   cacheEditionOffline, getCachedEdition, listCachedEditions, loadClippings,
@@ -29,29 +30,6 @@ import { SettingsView } from './components/SettingsView';
 import { BottomNav } from './components/BottomNav';
 
 /**
- * 在历史索引中查找当前期刊的对应早报或晚报（优先同日期另一刊，其次最近一期异类刊）。
- */
-function findCounterpartMorningOrEvening(
-  current: NewspaperEdition | null,
-  indexList: EditionSummary[]
-): EditionSummary | null {
-  if (!current) return null;
-  const targetType = current.edition_type === 'morning' ? 'evening' : 'morning';
-  const sameDay = indexList.find(
-    (item) =>
-      item.issue_date === current.issue_date &&
-      item.edition_type === targetType &&
-      item.id !== current.id
-  );
-  if (sameDay) return sameDay;
-  return (
-    indexList.find(
-      (item) => item.edition_type === targetType && item.id !== current.id
-    ) || null
-  );
-}
-
-/**
  * 渲染 AI观察日报 主应用容器。
  */
 export function App() {
@@ -61,6 +39,7 @@ export function App() {
   const [readerViewMode, setReaderViewMode] = useState<ReaderEntryMode>(
     () => loadReaderPreferences().defaultEntryMode
   );
+  const [tocOpen, setTocOpen] = useState(false);
 
   const [edition, setEdition] = useState<NewspaperEdition | null>(null);
   const [editionIndex, setEditionIndex] = useState<EditionSummary[]>([]);
@@ -79,8 +58,27 @@ export function App() {
   const readerBackRef = useRef<(() => boolean) | null>(null);
   const activeTabRef = useRef<PrimaryTab>(activeTab);
   activeTabRef.current = activeTab;
+  const savedReaderScrollYRef = useRef<number>(0);
 
-  // 将日夜纸媒主题、三档字号阶梯与安卓系统状态栏同步挂载
+  /**
+   * 切换底部四大一级 Tab，独立保存并恢复「读报」视图的纵向滚动偏移量。
+   */
+  const switchPrimaryTab = useCallback((nextTab: PrimaryTab) => {
+    const prevTab = activeTabRef.current;
+    if (prevTab === nextTab) return;
+    if (prevTab === 'reader') {
+      savedReaderScrollYRef.current = window.scrollY;
+    }
+    setActiveTab(nextTab);
+    window.requestAnimationFrame(() => {
+      if (nextTab === 'reader') {
+        window.scrollTo({ top: savedReaderScrollYRef.current, behavior: 'instant' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    });
+  }, []);
+
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-font-scale', prefs.fontScale);
@@ -106,10 +104,9 @@ export function App() {
     return () => mq.removeEventListener('change', applyTheme);
   }, [prefs.fontScale, prefs.themeMode]);
 
-  // 注册安卓边缘侧滑返回栈与双滑退出轻提示
   useEffect(() => {
     /**
-     * 显示两秒的「再滑一次退出」底部轻提示。
+     * 显示两秒的「再侧滑一次退出」轻提示。
      */
     function handleExitToast() {
       setExitToast(true);
@@ -124,7 +121,7 @@ export function App() {
         }
       }
       if (activeTabRef.current !== 'reader') {
-        setActiveTab('reader');
+        switchPrimaryTab('reader');
         return true;
       }
       return false;
@@ -134,7 +131,7 @@ export function App() {
       window.removeEventListener('ai-observer-exit-toast', handleExitToast);
       unsubscribe();
     };
-  }, []);
+  }, [switchPrimaryTab]);
 
   /**
    * 离线优先秒开本地缓存最新刊，再向服务端拉取最新完整早/晚报与历史索引。
@@ -197,11 +194,12 @@ export function App() {
   }, [conn, syncLatestData]);
 
   /**
-   * 切换到指定早报或晚报，并可选直达具体某篇报道卡片。
+   * 切换到指定早报或晚报，并可选直达具体某篇报道。
    */
   const openEditionAndOptionalStory = useCallback(
     async (editionId: string, targetStoryId = '') => {
-      setActiveTab('reader');
+      savedReaderScrollYRef.current = 0;
+      switchPrimaryTab('reader');
       if (!targetStoryId) {
         setReaderViewMode(prefs.defaultEntryMode);
       }
@@ -226,7 +224,7 @@ export function App() {
         if (cached) setIsOffline(true);
       }
     },
-    [conn, edition?.id, prefs.defaultEntryMode]
+    [conn, edition?.id, prefs.defaultEntryMode, switchPrimaryTab]
   );
 
   /**
@@ -300,13 +298,14 @@ export function App() {
   }
 
   const counterpartEdition = useMemo(
-    () => findCounterpartMorningOrEvening(edition, editionIndex),
+    () => findCounterpartEdition(edition, editionIndex),
     [edition, editionIndex]
   );
 
+  const hideBottomNav = activeTab === 'reader' && readerViewMode === 'deck' && Boolean(edition);
+
   return (
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--text-ink)]">
-      {/* 读报主容器采用 CSS 显示切换原地保活，跨 Tab 往返绝不丢失卡片滚动位置 */}
       <div className={activeTab === 'reader' ? 'block' : 'hidden'}>
         <Masthead
           edition={edition}
@@ -326,9 +325,9 @@ export function App() {
             void triggerLightHaptic();
             void syncLatestData(conn, true);
           }}
-          onSwitchToDeck={() => {
+          onOpenToc={() => {
             void triggerLightHaptic();
-            setReaderViewMode('deck');
+            setTocOpen(true);
           }}
           onJumpDimension={handleJumpDimension}
         />
@@ -346,7 +345,7 @@ export function App() {
             </p>
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => switchPrimaryTab('settings')}
               className="min-h-[44px] text-xs font-semibold text-white bg-[var(--accent-red)] px-5"
             >
               前往设置配对服务器或手动加印
@@ -360,6 +359,8 @@ export function App() {
             conn={conn}
             viewMode={readerViewMode}
             onChangeViewMode={setReaderViewMode}
+            tocOpen={tocOpen}
+            onSetTocOpen={setTocOpen}
             readSet={readSet}
             clippings={clippings}
             focusStoryId={focusStoryId}
@@ -389,6 +390,7 @@ export function App() {
       {activeTab === 'archive' && (
         <ArchiveView
           conn={conn}
+          initialEditions={editionIndex}
           currentEditionId={edition?.id || ''}
           readSet={readSet}
           clippings={clippings}
@@ -412,19 +414,21 @@ export function App() {
       )}
 
       {exitToast && (
-        <div className="fixed bottom-[calc(70px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-[var(--text-ink)] text-[var(--bg-paper)] text-xs font-medium shadow-lg whitespace-nowrap">
+        <div className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-[var(--text-ink)] text-[var(--bg-paper)] text-xs font-medium shadow-lg whitespace-nowrap">
           再侧滑一次退出《AI观察日报》
         </div>
       )}
 
-      <BottomNav
-        activeTab={activeTab}
-        clippingCount={clippings.length}
-        onChangeTab={(nextTab) => {
-          void triggerLightHaptic();
-          setActiveTab(nextTab);
-        }}
-      />
+      {!hideBottomNav && (
+        <BottomNav
+          activeTab={activeTab}
+          clippingCount={clippings.length}
+          onChangeTab={(nextTab) => {
+            void triggerLightHaptic();
+            switchPrimaryTab(nextTab);
+          }}
+        />
+      )}
     </div>
   );
 }

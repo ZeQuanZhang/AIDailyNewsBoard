@@ -1,26 +1,29 @@
 /**
- * 全局常驻右下角拇指悬浮目录胶囊与《经济学人》/《财新周刊》式快速目录抽屉组件。
+ * 全局快速目录与无级跳章滑杆抽屉组件。
  *
- * 解决 60~90 篇长报途中无法够到顶部目录的痛点：
- * 1. 在外层导读卡片流右下角拇指舒适区常驻「≡ 目录 · 当前/总数」胶囊按钮。
- * 2. 唤出抽屉时自动将当前正在阅读的那一篇居中并以朱砂红左竖线高亮。
- * 3. 支持「全部 / 仅未读 / 含图表与三线表」一键过滤、刊内标题即时检索及五大象限一键瞬移。
+ * 融合《财新周刊》板块目录树与微信读书无级章节滑杆：
+ * 1. 从外层吸顶栏右端「≡ 目录」或精读页底部「篇号/总数」唤出，全程零悬浮砖块遮挡新闻正文。
+ * 2. 顶部内置无级拖动跳章滑杆，左右滑动实时预览目标篇名，松手秒跳精读页。
+ * 3. 严格消除竖排单字折行与重复「续报」标签，支持「全部 / 未读 / 含图表」筛选与五大板块瞬移。
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import type { DimensionKey, NewspaperEdition, OrderedStoryItem } from '../types';
-import { DIMENSION_META, detectVisualBadgeLabel, getDimensionOrder } from '../types';
+import {
+  DIMENSION_META,
+  cleanStoryDateline,
+  detectVisualBadgeLabel,
+  getDimensionOrder,
+} from '../types';
 import { triggerLightHaptic } from '../services/nativeBridge';
-import { SearchIcon, TocListIcon } from './Icons';
+import { SearchIcon } from './Icons';
 
 interface FloatingTocDrawerProps {
   edition: NewspaperEdition;
   items: OrderedStoryItem[];
   activeIndex: number;
   readSet: Set<string>;
-  showFloatingPill: boolean;
   isOpen: boolean;
-  onOpen: () => void;
   onClose: () => void;
   onSelectStoryIndex: (index: number) => void;
 }
@@ -28,31 +31,33 @@ interface FloatingTocDrawerProps {
 type TocFilterMode = 'all' | 'unread' | 'visual';
 
 /**
- * 渲染右下角悬浮快速目录胶囊与上滑式结构化目录抽屉。
+ * 渲染无断字车祸、集成无级跳章滑杆的全局快速目录抽屉。
  */
 export function FloatingTocDrawer({
   edition,
   items,
   activeIndex,
   readSet,
-  showFloatingPill,
   isOpen,
-  onOpen,
   onClose,
   onSelectStoryIndex,
 }: FloatingTocDrawerProps) {
   const [filterMode, setFilterMode] = useState<TocFilterMode>('all');
+  const [showSearch, setShowSearch] = useState(false);
   const [keyword, setKeyword] = useState('');
+  const [scrubIdx, setScrubIdx] = useState<number | null>(null);
 
-  // 每次打开目录抽屉时，自动滚动定位到当前正在阅读的篇目行
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setScrubIdx(null);
+      return;
+    }
     const timer = window.setTimeout(() => {
       const activeRow = document.getElementById(`toc-story-row-${activeIndex}`);
       if (activeRow) {
-        activeRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        activeRow.scrollIntoView({ behavior: 'instant', block: 'center' });
       }
-    }, 50);
+    }, 30);
     return () => window.clearTimeout(timer);
   }, [isOpen, activeIndex]);
 
@@ -99,8 +104,10 @@ export function FloatingTocDrawer({
     });
   }, [edition.id, filterMode, items, keyword, readSet]);
 
+  if (!isOpen) return null;
+
   /**
-   * 在目录抽屉内将列表平滑滚动到指定板块的首篇报道处。
+   * 在目录内平滑滚动至目标板块第一篇报道。
    */
   function scrollToDimensionInToc(firstIndex: number) {
     setFilterMode('all');
@@ -110,11 +117,11 @@ export function FloatingTocDrawer({
       if (row) {
         row.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-    }, 35);
+    }, 30);
   }
 
   /**
-   * 选中目录内某一篇报道，触发微振并立即跳转。
+   * 选中目录内报道并立即进入该篇精读。
    */
   function handlePickStory(index: number) {
     void triggerLightHaptic();
@@ -122,179 +129,226 @@ export function FloatingTocDrawer({
     onSelectStoryIndex(index);
   }
 
+  /**
+   * 松开顶部无级跳章滑杆时直接跳转到目标报道。
+   */
+  function handleScrubCommit() {
+    if (scrubIdx === null) return;
+    const target = scrubIdx;
+    setScrubIdx(null);
+    handlePickStory(target);
+  }
+
   const currentDim = items[activeIndex]?.story.dimension;
+  const previewIndex = scrubIdx !== null ? scrubIdx : activeIndex;
+  const previewItem = items[previewIndex];
 
   return (
-    <>
-      {showFloatingPill && items.length > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            void triggerLightHaptic();
-            onOpen();
-          }}
-          className="fixed right-4 bottom-[calc(68px+env(safe-area-inset-bottom))] z-30 min-h-[44px] px-4 bg-[var(--text-ink)] text-[var(--bg-paper)] shadow-lg flex items-center gap-2 text-xs font-bold active:opacity-90"
-        >
-          <TocListIcon className="w-4 h-4" />
-          <span>目录</span>
-          <span className="tabular-nums opacity-85">
-            {Math.min(items.length, activeIndex + 1)}/{items.length}
-          </span>
-        </button>
-      )}
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-[var(--bg-scrim)] flex items-end justify-center"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl bg-[var(--bg-paper)] border-t-[2.5px] border-[var(--accent-red)] h-[80dvh] flex flex-col pb-[env(safe-area-inset-bottom)]"
+      >
+        {/* 紧凑单行顶栏：标题 + 搜索开关 + 收起 */}
+        <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="newspaper-serif text-base font-bold text-[var(--text-ink)] truncate">
+              {edition.title} · 目录
+            </span>
+            <span className="tabular-nums text-xs text-[var(--text-muted)] shrink-0">
+              {activeIndex + 1}/{counts.total}
+            </span>
+          </div>
 
-      {isOpen && (
-        <div
-          onClick={onClose}
-          className="fixed inset-0 z-50 bg-[var(--bg-scrim)] flex items-end justify-center"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-[var(--bg-paper)] border-t-[3px] border-[var(--accent-red)] max-h-[82dvh] flex flex-col pb-[env(safe-area-inset-bottom)]"
-          >
-            {/* 抽屉头部：动态显示早报或晚报标题 */}
-            <div className="px-4 pt-3 pb-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <div className="text-[11px] font-bold tracking-wider text-[var(--accent-red)]">
-                  QUICK-JUMP CONTENTS · 《{edition.title}》全局目录
-                </div>
-                <div className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
-                  {edition.issue_date} · 已自动定位当前阅读位置，点任意标题瞬移
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[40px] px-3 text-xs font-semibold border border-[var(--border-rule)] text-[var(--text-secondary)] shrink-0"
-              >
-                收起
-              </button>
-            </div>
-
-            {/* 三态快捷过滤拨片 + 本期目录内搜索 */}
-            <div className="px-4 pt-2.5 space-y-2 shrink-0">
-              <div className="grid grid-cols-3 border border-[var(--border-rule)] bg-[var(--bg-elevated)] text-xs font-semibold">
-                {(
-                  [
-                    ['all', `全部 (${counts.total})`],
-                    ['unread', `仅未读 (${counts.unread})`],
-                    ['visual', `含图表 (${counts.visual})`],
-                  ] as [TocFilterMode, string][]
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setFilterMode(key)}
-                    className={`min-h-[38px] ${
-                      filterMode === key
-                        ? 'bg-[var(--text-ink)] text-[var(--bg-paper)]'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="relative">
-                <SearchIcon className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="在本期目录内快速过滤公司、模型或电头..."
-                  className="w-full min-h-[38px] pl-8 pr-3 bg-[var(--bg-elevated)] border border-[var(--border-rule)] text-xs text-[var(--text-ink)] focus:outline-none focus:border-[var(--accent-red)]"
-                />
-              </div>
-            </div>
-
-            {/* 五大象限一键瞬移胶囊（按早报/晚报镜像顺序排列） */}
-            <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs whitespace-nowrap border-b border-[var(--border-hairline)] shrink-0">
-              {dimensionGroups.map((g) => {
-                const isActive = g.key === currentDim;
-                return (
-                  <button
-                    key={g.key}
-                    type="button"
-                    onClick={() => scrollToDimensionInToc(g.firstIndex)}
-                    className={`min-h-[34px] px-2.5 border font-semibold ${
-                      isActive
-                        ? 'border-[var(--accent-red)] bg-[var(--accent-red-soft)] text-[var(--accent-red)]'
-                        : 'border-[var(--border-rule)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {DIMENSION_META[g.key].shortCn} ({g.count})
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 高密度编号目录树 */}
-            <div className="flex-1 overflow-y-auto px-3 py-1.5 divide-y divide-[var(--border-hairline)]">
-              {filteredItems.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[var(--text-muted)]">
-                  当前筛选条件下暂无匹配报道
-                </div>
-              ) : (
-                filteredItems.map(({ story, index, serial }) => {
-                  const isCurrent = index === activeIndex;
-                  const isRead = readSet.has(`${edition.id}:${story.id}`);
-                  const vBadge = detectVisualBadgeLabel(story.visual_html);
-
-                  return (
-                    <button
-                      key={`toc-${story.id}`}
-                      id={`toc-story-row-${index}`}
-                      type="button"
-                      onClick={() => handlePickStory(index)}
-                      className={`w-full text-left px-2.5 py-2.5 flex items-start justify-between gap-2.5 active:bg-[var(--bg-subtle)] ${
-                        isCurrent
-                          ? 'bg-[var(--accent-red-soft)] border-l-4 border-l-[var(--accent-red)]'
-                          : ''
-                      }`}
-                    >
-                      <div className={`min-w-0 flex-1 ${isRead && !isCurrent ? 'opacity-60' : ''}`}>
-                        <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                          <span
-                            className={`tabular-nums font-bold ${
-                              isCurrent ? 'text-[var(--accent-red)]' : ''
-                            }`}
-                          >
-                            {serial}
-                          </span>
-                          <span>{DIMENSION_META[story.dimension].shortCn}</span>
-                          <span>· {story.dateline}</span>
-                          {isCurrent && (
-                            <span className="font-bold text-[var(--accent-red)]">
-                              · 当前位置
-                            </span>
-                          )}
-                        </div>
-                        <div className="newspaper-serif text-[13.5px] font-bold text-[var(--text-ink)] mt-0.5 leading-snug">
-                          {story.headline}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        {vBadge && (
-                          <span className="px-1.5 py-0.5 text-[11px] font-semibold border border-[var(--accent-red)]/50 text-[var(--accent-red)]">
-                            {vBadge}
-                          </span>
-                        )}
-                        {story.followup_tag && (
-                          <span className="px-1.5 py-0.5 text-[11px] font-bold bg-[var(--accent-red-soft)] text-[var(--accent-red)]">
-                            {story.followup_tag}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSearch((v) => !v)}
+              aria-label="目录内搜索"
+              className={`min-h-[34px] px-2.5 border text-xs flex items-center gap-1 whitespace-nowrap ${
+                showSearch || keyword
+                  ? 'border-[var(--accent-red)] text-[var(--accent-red)]'
+                  : 'border-[var(--border-rule)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <SearchIcon className="w-3.5 h-3.5" />
+              <span>检索</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[34px] px-3 text-xs font-semibold bg-[var(--bg-subtle)] text-[var(--text-ink)] whitespace-nowrap"
+            >
+              收起
+            </button>
           </div>
         </div>
-      )}
-    </>
+
+        {/* 内置无级章节拖动滑杆（拖动实时显示目标标题，松手直接进入该篇） */}
+        {items.length > 1 && (
+          <div className="px-4 py-2 bg-[var(--bg-subtle)]/70 border-b border-[var(--border-hairline)] space-y-1 shrink-0">
+            <div className="flex items-center gap-2.5 text-xs">
+              <span className="tabular-nums text-[var(--text-muted)]">01</span>
+              <input
+                type="range"
+                min={0}
+                max={items.length - 1}
+                value={previewIndex}
+                onChange={(e) => setScrubIdx(Number(e.target.value))}
+                onTouchEnd={handleScrubCommit}
+                onMouseUp={handleScrubCommit}
+                aria-label="拖动滑杆快速跳章"
+                className="deck-scrubber flex-1"
+              />
+              <span className="tabular-nums text-[var(--text-muted)]">
+                {String(items.length).padStart(2, '0')}
+              </span>
+            </div>
+            {scrubIdx !== null && previewItem && (
+              <div className="text-xs truncate text-[var(--accent-red)] font-semibold">
+                松手直达 #{previewItem.serial}：{previewItem.story.headline}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 按需展开的目录检索框 */}
+        {showSearch && (
+          <div className="px-4 pt-2 shrink-0">
+            <input
+              type="search"
+              autoFocus
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="输入公司、模型或关键词过滤本期目录..."
+              className="w-full min-h-[36px] px-3 bg-[var(--bg-elevated)] border border-[var(--border-rule)] text-xs text-[var(--text-ink)] focus:outline-none focus:border-[var(--accent-red)]"
+            />
+          </div>
+        )}
+
+        {/* 单行合并筛选与象限快速定位栏 */}
+        <div className="px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs whitespace-nowrap border-b border-[var(--border-hairline)] shrink-0">
+          {(
+            [
+              ['all', `全部 ${counts.total}`],
+              ['unread', `未读 ${counts.unread}`],
+              ['visual', `含图表 ${counts.visual}`],
+            ] as [TocFilterMode, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilterMode(key)}
+              className={`min-h-[30px] px-2.5 font-semibold shrink-0 whitespace-nowrap ${
+                filterMode === key
+                  ? 'bg-[var(--text-ink)] text-[var(--bg-paper)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+
+          <span className="mx-1 text-[var(--border-rule)]">|</span>
+
+          {dimensionGroups.map((g) => {
+            const isActive = g.key === currentDim && filterMode === 'all';
+            return (
+              <button
+                key={g.key}
+                type="button"
+                onClick={() => scrollToDimensionInToc(g.firstIndex)}
+                className={`min-h-[30px] px-2 border font-medium shrink-0 whitespace-nowrap ${
+                  isActive
+                    ? 'border-[var(--accent-red)] text-[var(--accent-red)] font-bold'
+                    : 'border-[var(--border-rule)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {DIMENSION_META[g.key].shortCn} {g.count}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 零竖排折行的高密度目录列表 */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-hairline)]">
+          {filteredItems.length === 0 ? (
+            <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+              当前筛选条件下暂无匹配报道
+            </div>
+          ) : (
+            filteredItems.map(({ story, index, serial }) => {
+              const isCurrent = index === activeIndex;
+              const isRead = readSet.has(`${edition.id}:${story.id}`);
+              const vBadge = detectVisualBadgeLabel(story.visual_html);
+              const cleanDate = cleanStoryDateline(story.dateline);
+
+              return (
+                <button
+                  key={`toc-${story.id}`}
+                  id={`toc-story-row-${index}`}
+                  type="button"
+                  onClick={() => handlePickStory(index)}
+                  className={`w-full text-left px-4 py-2.5 block active:bg-[var(--bg-subtle)] ${
+                    isCurrent
+                      ? 'bg-[var(--accent-red-soft)] border-l-[3px] border-l-[var(--accent-red)] pl-[13px]'
+                      : ''
+                  }`}
+                >
+                  {/* 第一行：全部单行控制，右侧标签严格 whitespace-nowrap 永不竖排断字 */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
+                      <span
+                        className={`tabular-nums font-bold shrink-0 whitespace-nowrap ${
+                          isCurrent ? 'text-[var(--accent-red)]' : ''
+                        }`}
+                      >
+                        {serial}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap font-medium text-[var(--text-secondary)]">
+                        {DIMENSION_META[story.dimension].shortCn}
+                      </span>
+                      <span className="truncate">· {cleanDate}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isCurrent && (
+                        <span className="px-1.5 py-0.5 text-[10.5px] font-bold bg-[var(--accent-red)] text-white whitespace-nowrap">
+                          当前
+                        </span>
+                      )}
+                      {story.followup_tag && (
+                        <span className="px-1.5 py-0.5 text-[10.5px] font-bold bg-[var(--accent-red-soft)] text-[var(--accent-red)] whitespace-nowrap">
+                          {story.followup_tag}
+                        </span>
+                      )}
+                      {vBadge && (
+                        <span className="px-1.5 py-0.5 text-[10.5px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] whitespace-nowrap">
+                          {vBadge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 第二行：完整宽幅标题，已读柔和变浅 */}
+                  <div
+                    className={`newspaper-serif text-[14px] font-bold mt-1 leading-snug ${
+                      isRead && !isCurrent
+                        ? 'text-[var(--text-muted)]'
+                        : 'text-[var(--text-ink)]'
+                    }`}
+                  >
+                    {story.headline}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

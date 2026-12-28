@@ -205,3 +205,33 @@ export function detectVisualBadgeLabel(visualHtml: string): '' | '图表' | '三
   }
   return '图表';
 }
+
+/**
+ * 在历史索引中查找当前期刊对应的早报或晚报（优先同日期另一刊，其次最近一期异类刊）。
+ */
+export function findCounterpartEdition(
+  current: NewspaperEdition | null,
+  indexList: EditionSummary[]
+): EditionSummary | null {
+  if (!current) return null;
+  const targetType = current.edition_type === 'morning' ? 'evening' : 'morning';
+  const sameDay = indexList.find(
+    (item) =>
+      item.issue_date === current.issue_date &&
+      item.edition_type === targetType &&
+      item.id !== current.id
+  );
+  if (sameDay) return sameDay;
+  return (
+    indexList.find(
+      (item) => item.edition_type === targetType && item.id !== current.id
+    ) || null
+  );
+}
+
+/**
+ * 清洗电头字符串尾部重复附带的「· 续报」或「· 补报」后缀，避免与独立徽章重复渲染。
+ */
+export function cleanStoryDateline(dateline: string): string {
+  return dateline.replace(/\s*[·•]\s*(续报|补报)\s*$/u, '').trim();
+}

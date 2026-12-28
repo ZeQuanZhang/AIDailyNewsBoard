@@ -100,34 +100,6 @@ body {
 }
 
 /* ==========================================================================
-   外层导读卡片流中的迷你可视化外露容器（好奇心日报风格图表先行预览）
-   ========================================================================== */
-.card-visual-preview {
-  max-height: 138px;
-  overflow: hidden;
-  position: relative;
-  pointer-events: none;
-  background-color: var(--bg-paper);
-  border: 1px solid var(--border-hairline);
-  padding: 6px 8px;
-}
-
-.card-visual-preview .editorial-chart,
-.card-visual-preview .three-line-wrap {
-  margin: 0;
-}
-
-.card-visual-preview::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 22px;
-  background: linear-gradient(to bottom, transparent, var(--bg-paper));
-}
-
-/* ==========================================================================
    《经济学人》风格内联矢量 SVG 图表与报刊三线表双主题自适应样式
    ========================================================================== */
 .editorial-chart {

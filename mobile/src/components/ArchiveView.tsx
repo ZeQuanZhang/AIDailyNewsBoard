@@ -28,6 +28,7 @@ import { CopyMdIcon, SearchIcon } from './Icons';
 
 interface ArchiveViewProps {
   conn: ConnectionSettings;
+  initialEditions: EditionSummary[];
   currentEditionId: string;
   readSet: Set<string>;
   clippings: BookmarkedClipping[];
@@ -41,6 +42,7 @@ interface ArchiveViewProps {
  */
 export function ArchiveView({
   conn,
+  initialEditions,
   currentEditionId,
   readSet,
   clippings,
@@ -50,7 +52,7 @@ export function ArchiveView({
 }: ArchiveViewProps) {
   const [subTab, setSubTab] = useState<'editions' | 'clippings'>('editions');
   const [query, setQuery] = useState('');
-  const [editions, setEditions] = useState<EditionSummary[]>([]);
+  const [editions, setEditions] = useState<EditionSummary[]>(initialEditions);
   const [cachedIds, setCachedIds] = useState<Set<string>>(new Set());
   const [storyHits, setStoryHits] = useState<StorySearchHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,15 +60,28 @@ export function ArchiveView({
   const [copiedKey, setCopiedKey] = useState('');
 
   useEffect(() => {
+    if (initialEditions.length > 0 && editions.length === 0) {
+      setEditions(initialEditions);
+    }
+  }, [initialEditions, editions.length]);
+
+  useEffect(() => {
     let cancelled = false;
     /**
      * 同步往期列表与本地已离线缓存的期刊 ID 集合。
      */
     async function loadShelf() {
-      setLoading(true);
+      if (editions.length === 0) setLoading(true);
       const localCached = await listCachedEditions();
       if (!cancelled) {
         setCachedIds(new Set(localCached.map((e) => e.id)));
+        if (editions.length === 0 && localCached.length > 0) {
+          setEditions(localCached);
+        }
+      }
+      if (!conn.serverUrl || !conn.apiToken) {
+        if (!cancelled) setLoading(false);
+        return;
       }
       try {
         const remote = await fetchEditionList(conn);
@@ -76,7 +91,7 @@ export function ArchiveView({
         }
       } catch {
         if (!cancelled) {
-          setEditions(localCached);
+          if (localCached.length > 0) setEditions(localCached);
           setOfflineMode(true);
         }
       } finally {
