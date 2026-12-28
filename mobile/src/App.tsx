@@ -3,14 +3,14 @@
  *
  * 统筹管理：
  * 1. 日夜纸媒主题、安卓系统状态栏反色同步与三档字号阶梯的全局注入。
- * 2. 读报主视图原地保活与跨 Tab 独立滚动条记忆（切回读报精准停在原位、切至其余 Tab 置顶不切顶栏）。
- * 3. 单篇沉浸精读页自动隐藏底部一级导航栏，消除双底栏堆叠；联动小米 HyperOS 边缘侧滑返回栈。
+ * 2. 抖音式全屏单屏刷报主容器原地保活（跨 Tab 切换不卸载不丢篇号与篇内阅读位置）。
+ * 3. 小米 HyperOS 边缘侧滑返回逐层消费栈（弹层/目录 → 回读报主栏 → 双滑退出）。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BookmarkedClipping, CompiledStory, ConnectionSettings, DimensionKey,
-  EditionSummary, NewspaperEdition, PrimaryTab, ReaderEntryMode, ReaderPreferences,
+  EditionSummary, NewspaperEdition, PrimaryTab, ReaderPreferences,
 } from './types';
 import { findCounterpartEdition } from './types';
 import { fetchEditionById, fetchEditionList, fetchLatestEdition } from './services/api';
@@ -36,14 +36,10 @@ export function App() {
   const [conn, setConn] = useState<ConnectionSettings>(() => loadConnectionSettings());
   const [prefs, setPrefs] = useState<ReaderPreferences>(() => loadReaderPreferences());
   const [activeTab, setActiveTab] = useState<PrimaryTab>('reader');
-  const [readerViewMode, setReaderViewMode] = useState<ReaderEntryMode>(
-    () => loadReaderPreferences().defaultEntryMode
-  );
   const [tocOpen, setTocOpen] = useState(false);
 
   const [edition, setEdition] = useState<NewspaperEdition | null>(null);
   const [editionIndex, setEditionIndex] = useState<EditionSummary[]>([]);
-  const [isOffline, setIsOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -54,29 +50,22 @@ export function App() {
   const [progressPct, setProgressPct] = useState(0);
   const [activeDimension, setActiveDimension] = useState<DimensionKey>('headline');
   const [focusStoryId, setFocusStoryId] = useState('');
+  const [jumpDimSignal, setJumpDimSignal] = useState<{ dim: DimensionKey; seq: number } | null>(null);
 
   const readerBackRef = useRef<(() => boolean) | null>(null);
   const activeTabRef = useRef<PrimaryTab>(activeTab);
   activeTabRef.current = activeTab;
-  const savedReaderScrollYRef = useRef<number>(0);
 
   /**
-   * 切换底部四大一级 Tab，独立保存并恢复「读报」视图的纵向滚动偏移量。
+   * 切换底部四大一级 Tab，非读报页切入时自动滚回页首避免顶栏错位。
    */
   const switchPrimaryTab = useCallback((nextTab: PrimaryTab) => {
-    const prevTab = activeTabRef.current;
-    if (prevTab === nextTab) return;
-    if (prevTab === 'reader') {
-      savedReaderScrollYRef.current = window.scrollY;
-    }
     setActiveTab(nextTab);
-    window.requestAnimationFrame(() => {
-      if (nextTab === 'reader') {
-        window.scrollTo({ top: savedReaderScrollYRef.current, behavior: 'instant' });
-      } else {
+    if (nextTab !== 'reader') {
+      window.requestAnimationFrame(() => {
         window.scrollTo({ top: 0, behavior: 'instant' });
-      }
-    });
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -174,11 +163,8 @@ export function App() {
           await cacheEditionOffline(remoteLatest);
           setEdition(remoteLatest);
         }
-        setIsOffline(false);
       } catch (err) {
-        if (cachedList.length > 0) {
-          setIsOffline(true);
-        } else {
+        if (cachedList.length === 0) {
           setErrorMsg(err instanceof Error ? err.message : '无法连接私人情报服务器');
         }
       } finally {
@@ -194,15 +180,11 @@ export function App() {
   }, [conn, syncLatestData]);
 
   /**
-   * 切换到指定早报或晚报，并可选直达具体某篇报道。
+   * 切换到指定早报或晚报，并可选空降直达具体某篇报道。
    */
   const openEditionAndOptionalStory = useCallback(
     async (editionId: string, targetStoryId = '') => {
-      savedReaderScrollYRef.current = 0;
       switchPrimaryTab('reader');
-      if (!targetStoryId) {
-        setReaderViewMode(prefs.defaultEntryMode);
-      }
       if (edition?.id === editionId) {
         if (targetStoryId) setFocusStoryId(targetStoryId);
         return;
@@ -218,28 +200,16 @@ export function App() {
         const remote = await fetchEditionById(conn, editionId);
         await cacheEditionOffline(remote);
         setEdition(remote);
-        setIsOffline(false);
         if (targetStoryId) setFocusStoryId(targetStoryId);
       } catch {
-        if (cached) setIsOffline(true);
+        // 离线时保留本地缓存展示
       }
     },
-    [conn, edition?.id, prefs.defaultEntryMode, switchPrimaryTab]
+    [conn, edition?.id, switchPrimaryTab]
   );
 
   /**
-   * 平滑滚动到导读卡片流的指定四象限版面锚点。
-   */
-  function handleJumpDimension(dim: DimensionKey) {
-    setActiveDimension(dim);
-    const el = document.getElementById(`dim-${dim}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }
-
-  /**
-   * 接收读报引擎上报的实时阅读百分比与当前视口所在板块。
+   * 接收读报引擎上报的实时阅读百分比与当前板块。
    */
   const handleProgressUpdate = useCallback((pct: number, activeDim: DimensionKey) => {
     setProgressPct(pct);
@@ -279,15 +249,11 @@ export function App() {
   }
 
   /**
-   * 更新并持久化日夜主题、正文字号或默认首屏视图偏好。
+   * 更新并持久化日夜主题与正文字号偏好。
    */
   function handleUpdatePrefs(next: ReaderPreferences) {
-    const prevEntry = prefs.defaultEntryMode;
     saveReaderPreferences(next);
     setPrefs(next);
-    if (next.defaultEntryMode !== prevEntry) {
-      setReaderViewMode(next.defaultEntryMode);
-    }
   }
 
   /**
@@ -302,21 +268,22 @@ export function App() {
     [edition, editionIndex]
   );
 
-  const hideBottomNav = activeTab === 'reader' && readerViewMode === 'deck' && Boolean(edition);
-
   return (
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--text-ink)]">
-      <div className={activeTab === 'reader' ? 'block' : 'hidden'}>
+      {/* 读报主舞台：固定铺满视口高度减去底部 52px 主导航，消除外层滚动与内层刷报打架 */}
+      <div
+        className={
+          activeTab === 'reader'
+            ? 'fixed inset-x-0 top-0 bottom-[calc(52px+env(safe-area-inset-bottom))] flex flex-col bg-[var(--bg-paper)]'
+            : 'hidden'
+        }
+      >
         <Masthead
           edition={edition}
           counterpartEdition={counterpartEdition}
           conn={conn}
-          isOfflineMode={isOffline}
           refreshing={refreshing}
-          viewMode={readerViewMode}
-          progressPct={progressPct}
           activeDimension={activeDimension}
-          readSet={readSet}
           onSelectEdition={(id) => {
             void triggerLightHaptic();
             void openEditionAndOptionalStory(id);
@@ -325,21 +292,17 @@ export function App() {
             void triggerLightHaptic();
             void syncLatestData(conn, true);
           }}
-          onOpenToc={() => {
-            void triggerLightHaptic();
-            setTocOpen(true);
-          }}
-          onJumpDimension={handleJumpDimension}
+          onJumpDimension={(dim) => setJumpDimSignal({ dim, seq: Date.now() })}
         />
 
         {loading && !edition && (
-          <div className="max-w-2xl mx-auto px-4 py-20 text-center text-xs text-[var(--text-muted)]">
+          <div className="flex-1 flex items-center justify-center px-4 text-xs text-[var(--text-muted)]">
             正在同步《AI观察》最新早晚报期刊...
           </div>
         )}
 
         {!loading && !edition && (
-          <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4">
+          <div className="flex-1 flex flex-col items-center justify-center px-6 text-center space-y-4">
             <p className="newspaper-serif text-base text-[var(--text-ink)]">
               {errorMsg || '服务器当前尚无已发期刊'}
             </p>
@@ -357,14 +320,14 @@ export function App() {
           <EditionReader
             edition={edition}
             conn={conn}
-            viewMode={readerViewMode}
-            onChangeViewMode={setReaderViewMode}
             tocOpen={tocOpen}
             onSetTocOpen={setTocOpen}
             readSet={readSet}
             clippings={clippings}
             focusStoryId={focusStoryId}
             onClearFocusStory={() => setFocusStoryId('')}
+            jumpDimensionSignal={jumpDimSignal}
+            onRefreshLatest={() => void syncLatestData(conn, true)}
             onMarkRead={handleMarkStoryRead}
             onToggleClipping={handleToggleClipping}
             onJumpCrossEditionStory={(edId, stId) =>
@@ -414,21 +377,20 @@ export function App() {
       )}
 
       {exitToast && (
-        <div className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-[var(--text-ink)] text-[var(--bg-paper)] text-xs font-medium shadow-lg whitespace-nowrap">
+        <div className="fixed bottom-[calc(64px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 px-4 py-2 bg-[var(--text-ink)] text-[var(--bg-paper)] text-xs font-medium shadow-lg whitespace-nowrap">
           再侧滑一次退出《AI观察日报》
         </div>
       )}
 
-      {!hideBottomNav && (
-        <BottomNav
-          activeTab={activeTab}
-          clippingCount={clippings.length}
-          onChangeTab={(nextTab) => {
-            void triggerLightHaptic();
-            switchPrimaryTab(nextTab);
-          }}
-        />
-      )}
+      <BottomNav
+        activeTab={activeTab}
+        clippingCount={clippings.length}
+        editionProgressPct={progressPct}
+        onChangeTab={(nextTab) => {
+          void triggerLightHaptic();
+          switchPrimaryTab(nextTab);
+        }}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * 统一线宽（1.65px）报刊级纯矢量 SVG 图标组件集模块。
  *
- * 遵循专业移动端设计规范，全站禁用 Emoji 充当功能图标，所有图形均继承语义文本色并支持无障碍隐藏。
+ * 全站禁用 Emoji 充当功能图标，所有图形均继承语义文本色并支持无障碍隐藏。
  */
 
 interface IconProps {
@@ -23,14 +23,24 @@ export function NewspaperIcon({ className = 'w-5 h-5' }: IconProps) {
 }
 
 /**
- * 翻牌精读舱（叠层卡片翻页）图标。
+ * 原始出处与多源合稿链接图标。
  */
-export function DeckCardsIcon({ className = 'w-4 h-4' }: IconProps) {
+export function SourceLinkIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" className={className} aria-hidden="true">
-      <rect x="4" y="5" width="13" height="15" rx="1" />
-      <path d="M19.5 7.5v11.5a1 1 0 0 1-1 1H8" strokeLinecap="round" />
-      <path d="M7.5 9.5h6M7.5 13h6M7.5 16.5h3.5" strokeLinecap="round" />
+      <path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1.5 1.5" strokeLinecap="round" />
+      <path d="M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1.5-1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * 向下快切下一篇图标（用于右侧竖栏长文秒跳）。
+ */
+export function ChevronDownIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+      <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -38,7 +48,7 @@ export function DeckCardsIcon({ className = 'w-4 h-4' }: IconProps) {
 /**
  * 同步刷新最新期刊图标。
  */
-export function RefreshIcon({ className = 'w-3.5 h-3.5' }: IconProps) {
+export function RefreshIcon({ className = 'w-4 h-4' }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className={className} aria-hidden="true">
       <path d="M20 11a8 8 0 1 0 2 5.3" strokeLinecap="round" />
@@ -89,7 +99,7 @@ export function SlidersIcon({ className = 'w-5 h-5' }: IconProps) {
 /**
  * 剪报书签收藏（支持空心未收藏与实心已收藏双态）图标。
  */
-export function BookmarkIcon({ className = 'w-4 h-4', filled = false }: IconProps) {
+export function BookmarkIcon({ className = 'w-5 h-5', filled = false }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -107,7 +117,7 @@ export function BookmarkIcon({ className = 'w-4 h-4', filled = false }: IconProp
 /**
  * 复制单篇纯净 Markdown 图标。
  */
-export function CopyMdIcon({ className = 'w-4 h-4' }: IconProps) {
+export function CopyMdIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" className={className} aria-hidden="true">
       <rect x="8" y="8" width="12" height="12" />
@@ -119,7 +129,7 @@ export function CopyMdIcon({ className = 'w-4 h-4' }: IconProps) {
 /**
  * 跨期关联事件历史脉络时间线图标。
  */
-export function TimelineIcon({ className = 'w-4 h-4' }: IconProps) {
+export function TimelineIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" className={className} aria-hidden="true">
       <circle cx="6" cy="6" r="2" />
@@ -133,7 +143,7 @@ export function TimelineIcon({ className = 'w-4 h-4' }: IconProps) {
 /**
  * 全局快速目录清单图标。
  */
-export function TocListIcon({ className = 'w-4 h-4' }: IconProps) {
+export function TocListIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" className={className} aria-hidden="true">
       <path d="M4 7h2M9 7h11M4 12h2M9 12h11M4 17h2M9 17h11" strokeLinecap="round" />

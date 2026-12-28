@@ -12,7 +12,6 @@ import type {
   ConnectionSettings,
   FontScale,
   NewspaperEdition,
-  ReaderEntryMode,
   ReaderPreferences,
   ThemeMode,
 } from '../types';
@@ -135,33 +134,6 @@ export function SettingsView({
       {subTab === 'reading' && (
         <div className="space-y-6">
           <div className="p-3.5 bg-[var(--bg-elevated)] border border-[var(--border-rule)] space-y-4">
-            <div>
-              <div className="font-bold text-[var(--text-ink)] mb-2">
-                读报首屏默认视图
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ['feed', '导读卡片流（速扫全局）'],
-                    ['deck', '翻牌精读舱（单卡连翻）'],
-                  ] as [ReaderEntryMode, string][]
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => onUpdatePrefs({ ...prefs, defaultEntryMode: mode })}
-                    className={`min-h-[42px] border font-medium ${
-                      prefs.defaultEntryMode === mode
-                        ? 'border-[var(--accent-red)] text-[var(--accent-red)] bg-[var(--accent-red-soft)] font-bold'
-                        : 'border-[var(--border-rule)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div>
               <div className="font-bold text-[var(--text-ink)] mb-2">
                 纸媒明暗主题（联动系统状态栏）
