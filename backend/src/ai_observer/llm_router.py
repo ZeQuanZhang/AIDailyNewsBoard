@@ -16,7 +16,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from google import genai
 from google.genai import types as genai_types
 from openai import AsyncOpenAI
@@ -36,7 +36,8 @@ OPENAI_ANTI_DRAGON_PATCH = """
 """.strip()
 
 DOMESTIC_API_DOMAINS = (
-    ".cn", "deepseek.com", "aliyuncs.com", "moonshot.cn", "bigmodel.cn", "volces.com"
+    ".cn", "deepseek.com", "aliyuncs.com", "moonshot.cn", "bigmodel.cn",
+    "volces.com", "localhost", "127.0.0.1", "192.168.", "10.",
 )
 
 # 主流模型每百万 Token 标准单价参考表（USD / 1M Tokens: (input_price, output_including_thought_price)）
@@ -361,12 +362,8 @@ class LLMRouter:
     ) -> str:
         """通过 Anthropic Claude Messages API 发起结构化 JSON 成稿请求并采集 Token。"""
         base_url = (slot.base_url.strip() or self.settings.anthropic_base_url).rstrip("/")
-        proxy = (
-            self.settings.outbound_proxy_url.strip()
-            if _needs_proxy_for_url(base_url, self.settings.outbound_proxy_url)
-            else None
-        )
-        async with httpx.AsyncClient(proxy=proxy, trust_env=False, timeout=240.0) as http_client:
+        proxy = self.settings.outbound_proxy_url.strip() if _needs_proxy_for_url(base_url, self.settings.outbound_proxy_url) else None
+        async with DefaultAsyncHttpxClient(proxy=proxy, trust_env=False, timeout=240.0) as http_client:
             client = AsyncAnthropic(api_key=api_key, base_url=base_url, http_client=http_client)
             full_prompt = (
                 f"{user_prompt}\n\n请仅输出严格符合以下 JSON Schema 的 JSON 对象，勿包含任何前后缀说明：\n"
