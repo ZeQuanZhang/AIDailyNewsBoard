@@ -8,7 +8,8 @@
     <a href="docs/notes/000-constitution.md">架构决策记录</a> ·
     <a href="SECURITY.md">安全基线</a> ·
     <a href="#免责声明">免责声明</a> ·
-    <a href="LICENSE">MIT协议</a>
+    <a href="LICENSE">MIT协议</a> ·
+    <a href="https://linux.do">LINUX DO社区</a>
   </p>
 </div>
 
@@ -148,6 +149,12 @@ cd .. && python3 scripts/guard_check.py
 ```
 
 为了塞进剩余内存不到800MB的入门级Linux云主机（整套容器日常驻留不到220MB），跨期去重放弃了在服务端常驻1.5GB级别的本地PyTorch向量模型，改用带版本号权重的双语字符实体指纹配合可选云端Embedding，单篇报道的事件历史脉络也直接基于本地SQLite的标题与实体词边界匹配生成，不额外消耗大模型调用；详细的内存权衡与单用户SQLite适用边界写在[docs/notes/000-constitution.md](docs/notes/000-constitution.md)里。
+
+---
+
+## 社区致谢
+
+本项目在[LINUX DO](https://linux.do)社区首发开源分享，感谢社区与各位佬友在自托管部署、阅读交互与合规实践上的交流支持。
 
 ---
 
