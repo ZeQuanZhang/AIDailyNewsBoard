@@ -1,15 +1,19 @@
 /**
- * 抖音式全屏信封刷报引擎组件（任意位置秒划切换 + 轻点信封飞出展开）。
+ * 抖音式全屏信封刷报引擎组件（默认纯未读队列 + 任意位置秒划切换 + 一键回顶 + 轻点飞出展开）。
  *
- * 相比长文内滚方案，本引擎将默认刷报层锁定为无内滚的「信封封面流」：
- * 1. 手指在屏幕任意位置上下轻滑即可在首帧由 DOM Ref 驱动三屏 GPU 舞台（prev / current / next）1:1 跟手切封，
- *    不想看的新闻 0.2 秒直接划过，彻底省去滑到文末的冗长操作。
- * 2. 严格区分点击（位移 <10px 拆封飞出全文）与滑动（位移 >=48px 或轻甩 >=0.26px/ms 切下一封），绝不误触拆封。
- * 3. 拆封态背景舞台柔和微缩暗化，营造信纸从信封飞出展开的实体景深。
+ * 1. 手指在屏幕任意位置上下轻滑即可在首帧由 DOM Ref 驱动三屏 GPU 舞台（prev / current / next）1:1 跟手切封。
+ * 2. 首封以外在右侧栏动态提供「↑ 顶部」按钮，一键瞬回第 1 封。
+ * 3. 当未读信封全部读完时提供干净的阅毕完成卡，支持一键切看已读列表或返回精选全刊。
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import type { CompiledStory, NewspaperEdition, OrderedStoryItem, SourceRef } from '../types';
+import type {
+  CompiledStory,
+  NewspaperEdition,
+  OrderedStoryItem,
+  ReadStatusFilter,
+  SourceRef,
+} from '../types';
 import { triggerLightHaptic } from '../services/nativeBridge';
 import { EnvelopeCardSlide } from './EnvelopeCardSlide';
 import { ReelActionRail } from './ReelActionRail';
@@ -19,12 +23,17 @@ interface DouyinReelReaderProps {
   items: OrderedStoryItem[];
   activeIndex: number;
   channelLabel: string;
+  isAllChannel: boolean;
+  readFilter: ReadStatusFilter;
+  oppositeCount: number;
   isLetterOpen: boolean;
   readSet: Set<string>;
   clippingKeys: Set<string>;
   onChangeIndex: (nextIndex: number) => void;
   onOpenLetter: () => void;
   onOpenToc: () => void;
+  onToggleReadFilter: () => void;
+  onResetChannelAll: () => void;
   onToggleClipping: (story: CompiledStory) => void;
   onCopyMarkdown: (story: CompiledStory) => void;
   onOpenSources: (headline: string, refs: SourceRef[]) => void;
@@ -38,19 +47,24 @@ const GLIDE_DURATION_MS = 220;
 const GLIDE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /**
- * 渲染抖音式 120fps 任意位置秒划信封刷报舞台与右侧大拇指操作列。
+ * 渲染抖音式 120fps 纯未读/已读信封刷报舞台与右侧大拇指操作列。
  */
 export function DouyinReelReader({
   edition,
   items,
   activeIndex,
   channelLabel,
+  isAllChannel,
+  readFilter,
+  oppositeCount,
   isLetterOpen,
   readSet,
   clippingKeys,
   onChangeIndex,
   onOpenLetter,
   onOpenToc,
+  onToggleReadFilter,
+  onResetChannelAll,
   onToggleClipping,
   onCopyMarkdown,
   onOpenSources,
@@ -58,7 +72,7 @@ export function DouyinReelReader({
   onShowToast,
 }: DouyinReelReaderProps) {
   const safeIndex = Math.min(Math.max(0, activeIndex), Math.max(0, items.length - 1));
-  const current = items[safeIndex];
+  const current = items[safeIndex] || null;
   const prevItem = safeIndex > 0 ? items[safeIndex - 1] : null;
   const nextItem = safeIndex < items.length - 1 ? items[safeIndex + 1] : null;
   const nextAfterNext = safeIndex < items.length - 2 ? items[safeIndex + 2] : null;
@@ -69,7 +83,6 @@ export function DouyinReelReader({
   const suppressClickRef = useRef(false);
   const glideTimerRef = useRef<number | undefined>(undefined);
 
-  // 切封绘制前同步归零 GPU 位移，实现零闪烁衔接
   useLayoutEffect(() => {
     if (glideTimerRef.current !== undefined) {
       window.clearTimeout(glideTimerRef.current);
@@ -81,7 +94,7 @@ export function DouyinReelReader({
       stage.style.transition = 'none';
       stage.style.transform = 'translate3d(0, 0, 0)';
     }
-  }, [safeIndex, edition.id, channelLabel]);
+  }, [safeIndex, edition.id, channelLabel, readFilter, items.length]);
 
   useEffect(() => {
     return () => {
@@ -92,18 +105,18 @@ export function DouyinReelReader({
   }, []);
 
   /**
-   * 触发 220ms GPU 滑屏切到上一封或下一封（供任意位置手势与右侧 ↓ 按钮复用）。
+   * 触发 220ms GPU 滑屏切到上一封或下一封。
    */
   const smoothGlideTo = useCallback(
     (delta: 1 | -1) => {
       const stage = stageRef.current;
       if (!stage || animatingRef.current) return;
       if (delta === 1 && !nextItem) {
-        onShowToast(`已浏览完「${channelLabel}」全部 ${items.length} 封情报`);
+        onShowToast(`已至「${channelLabel}」最后一封`);
         return;
       }
       if (delta === -1 && !prevItem) {
-        onShowToast('已是当前频道第 1 封头条情报');
+        onShowToast('已是当前队列第 1 封');
         return;
       }
 
@@ -118,13 +131,22 @@ export function DouyinReelReader({
         onChangeIndex(safeIndex + delta);
       }, GLIDE_DURATION_MS + 10);
     },
-    [channelLabel, items.length, nextItem, onChangeIndex, onShowToast, prevItem, safeIndex]
+    [channelLabel, nextItem, onChangeIndex, onShowToast, prevItem, safeIndex]
   );
 
-  // 全屏任意位置纯垂直刷封手势监听（无内部滚动冲突，首帧直接 1:1 跟手）
+  /**
+   * 一键回到当前队列第 1 封顶部。
+   */
+  const handleBackToTop = useCallback(() => {
+    if (safeIndex === 0) return;
+    void triggerLightHaptic();
+    onChangeIndex(0);
+    onShowToast('已回到第 1 封');
+  }, [onChangeIndex, onShowToast, safeIndex]);
+
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || isLetterOpen) return;
+    if (!viewport || isLetterOpen || !current) return;
 
     let state: SwipeState = 'idle';
     let startX = 0;
@@ -133,7 +155,7 @@ export function DouyinReelReader({
     let lastOffset = 0;
 
     /**
-     * 记录落指坐标并重置本次滑动判定状态。
+     * 记录落指坐标并重置滑动状态。
      */
     function handleTouchStart(e: TouchEvent) {
       if (animatingRef.current || e.touches.length !== 1) return;
@@ -150,7 +172,7 @@ export function DouyinReelReader({
     }
 
     /**
-     * 首帧区分垂直刷封与水平偏移；垂直位移直接 1:1 驱动 GPU 舞台，边界采用柔和 0.25 阻尼。
+     * 首帧捕获垂直刷封位移并直接 1:1 驱动 GPU 舞台。
      */
     function handleTouchMove(e: TouchEvent) {
       if (animatingRef.current || e.touches.length !== 1) return;
@@ -191,7 +213,7 @@ export function DouyinReelReader({
     }
 
     /**
-     * 离手按位移（>=48px）或轻甩速度（>=0.26px/ms）快速切封，否则柔和回弹归位。
+     * 离手结算切封或柔和回弹。
      */
     function handleTouchEnd() {
       const stage = stageRef.current;
@@ -216,7 +238,6 @@ export function DouyinReelReader({
         stage.style.transform = 'translate3d(0, 0, 0)';
       }
 
-      // 延迟释放防误触锁，避免滑动结束瞬间误触发信封点击拆封
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 90);
@@ -232,10 +253,10 @@ export function DouyinReelReader({
       viewport.removeEventListener('touchend', handleTouchEnd);
       viewport.removeEventListener('touchcancel', handleTouchEnd);
     };
-  }, [isLetterOpen, nextItem, prevItem, smoothGlideTo]);
+  }, [current, isLetterOpen, nextItem, prevItem, smoothGlideTo]);
 
   /**
-   * 仅当用户纯点击（非刚结束滑动手势）时触发信封拆封飞出全文。
+   * 仅当纯点击时触发信封拆封飞出全文。
    */
   const handleSafeOpenLetter = useCallback(() => {
     if (suppressClickRef.current || animatingRef.current) return;
@@ -243,11 +264,57 @@ export function DouyinReelReader({
     onOpenLetter();
   }, [onOpenLetter]);
 
-  if (!current) return null;
+  if (!current) {
+    return (
+      <div
+        data-testid="empty-envelope-state"
+        className="flex-1 min-h-0 flex flex-col items-center justify-center px-6 text-center bg-[var(--bg-paper)]"
+      >
+        <div className="w-8 h-8 rounded-full bg-[var(--accent-red-soft)] text-[var(--accent-red)] flex items-center justify-center mb-3">
+          <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
+            <path d="M8 1.2 L9.5 6.5 L14.8 8 L9.5 9.5 L8 14.8 L6.5 9.5 L1.2 8 L6.5 6.5 Z" />
+          </svg>
+        </div>
+        <p className="newspaper-serif text-lg font-bold text-[var(--text-ink)]">
+          {readFilter === 'unread'
+            ? `「${channelLabel}」未读情报已全部阅毕`
+            : `「${channelLabel}」暂无已读信封`}
+        </p>
+        <p className="text-xs text-[var(--text-muted)] mt-1.5 max-w-xs leading-relaxed">
+          {readFilter === 'unread'
+            ? '已读完的信封已自动归入已读队列，不再干扰未读视野。'
+            : '在未读流中轻点任意信封拆封阅读后，会自动归档至此。'}
+        </p>
+        <div className="mt-5 flex items-center gap-2.5">
+          {oppositeCount > 0 && (
+            <button
+              type="button"
+              onClick={onToggleReadFilter}
+              className="min-h-[38px] px-4 bg-[var(--accent-red)] text-white text-xs font-bold"
+            >
+              {readFilter === 'unread'
+                ? `查看已读信封 (${oppositeCount})`
+                : `返回未读信封 (${oppositeCount})`}
+            </button>
+          )}
+          {!isAllChannel && (
+            <button
+              type="button"
+              onClick={onResetChannelAll}
+              className="min-h-[38px] px-4 border border-[var(--border-rule)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-ink)]"
+            >
+              返回精选全刊
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const { story } = current;
   const total = items.length;
   const isClipped = clippingKeys.has(`${edition.id}:${story.id}`);
+  const headerBadge = `${channelLabel}·${readFilter === 'unread' ? '未读' : '已读'}`;
 
   return (
     <div
@@ -257,7 +324,6 @@ export function DouyinReelReader({
         isLetterOpen ? 'scale-[0.94] opacity-40 pointer-events-none' : 'scale-100 opacity-100'
       }`}
     >
-      {/* 三屏 GPU 信封舞台：上一封(-100%) / 当前封(0%) / 下一封(+100%) */}
       <div
         ref={stageRef}
         data-testid="reel-stage"
@@ -270,7 +336,7 @@ export function DouyinReelReader({
               item={prevItem}
               nextItem={current}
               total={total}
-              channelLabel={channelLabel}
+              channelLabel={headerBadge}
               isOpened={readSet.has(`${edition.id}:${prevItem.story.id}`)}
             />
           </section>
@@ -282,7 +348,7 @@ export function DouyinReelReader({
             item={current}
             nextItem={nextItem}
             total={total}
-            channelLabel={channelLabel}
+            channelLabel={headerBadge}
             isOpened={readSet.has(`${edition.id}:${story.id}`)}
             interactive
             onOpenEnvelope={handleSafeOpenLetter}
@@ -296,7 +362,7 @@ export function DouyinReelReader({
               item={nextItem}
               nextItem={nextAfterNext}
               total={total}
-              channelLabel={channelLabel}
+              channelLabel={headerBadge}
               isOpened={readSet.has(`${edition.id}:${nextItem.story.id}`)}
             />
           </section>
@@ -309,6 +375,7 @@ export function DouyinReelReader({
         totalCount={total}
         isClipped={isClipped}
         hasNext={Boolean(nextItem)}
+        onBackToTop={handleBackToTop}
         onToggleClipping={onToggleClipping}
         onOpenSources={onOpenSources}
         onOpenTimeline={onOpenTimeline}

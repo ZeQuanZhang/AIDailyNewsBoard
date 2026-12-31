@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -254,11 +253,12 @@ class EditorialPipeline:
             + "\n\n====================\n\n".join(cluster_prompts)
         )
 
+        is_headline = dimension == "headline"
+        is_lead = is_headline or any(c.significance_score >= 8 or len(c.articles) >= 2 for c in clusters)
+        active_slot = router.resolve_tiered_editor_slot(is_lead_tier=is_lead, is_headline=is_headline)
         res = await router.generate_structured_json(
-            slot_name="editor",
-            system_instruction=EDITOR_SYSTEM_PROMPT,
-            user_prompt=user_prompt,
-            json_schema=EDITOR_JSON_SCHEMA,
+            slot_name="editor", system_instruction=EDITOR_SYSTEM_PROMPT,
+            user_prompt=user_prompt, json_schema=EDITOR_JSON_SCHEMA, slot_override=active_slot,
         )
 
         compiled: list[CompiledStory] = []
@@ -370,13 +370,19 @@ class EditorialPipeline:
         for cl in clusters:
             grouped[cl.dimension].append(cl)
 
-        # 按维度与每批最多 5 篇拆分并发请求，彻底根治单次大输出后半段压缩偷懒
+        # 按重磅层级切分批次（头版 2 篇、>=8分或多源重磅与常规单源分批），最大化分级主编省流效果
         chunk_jobs: list[tuple[DimensionKey, list[EventCluster]]] = []
         for dim in dim_order:
             dim_list = grouped[dim]
-            step = 2 if dim == "headline" else 5
-            for idx in range(0, len(dim_list), step):
-                chunk_jobs.append((dim, dim_list[idx : idx + step]))
+            if dim == "headline":
+                for idx in range(0, len(dim_list), 2):
+                    chunk_jobs.append((dim, dim_list[idx : idx + 2]))
+            else:
+                leads = [c for c in dim_list if c.significance_score >= 8 or len(c.articles) >= 2]
+                routines = [c for c in dim_list if c.significance_score < 8 and len(c.articles) < 2]
+                for sub in (leads, routines):
+                    for idx in range(0, len(sub), 5):
+                        chunk_jobs.append((dim, sub[idx : idx + 5]))
 
         sem = asyncio.Semaphore(2)
 
@@ -391,29 +397,19 @@ class EditorialPipeline:
         cn_name = "AI观察·早报" if edition_type == "morning" else "AI观察·晚报"
         file_tag = "早报" if edition_type == "morning" else "晚报"
         edition_id = f"{issue_date}-{edition_type}"
-        pdf_filename = f"AI观察_{file_tag}_{issue_date}.pdf"
-        pdf_path: Path = pdf_dir / pdf_filename
-
+        pdf_filename = f"AI观察_{file_tag}_{issue_date}.pdf" if self.settings.enable_pdf_render else ""
         now_created = datetime.now(tz)
         edition = NewspaperEdition(
-            id=edition_id,
-            edition_type=edition_type,
-            issue_date=issue_date,
-            title=cn_name,
-            window_label=win_label,
-            window_start=win_start,
-            window_end=win_end,
-            created_at=now_created,
-            total_raw_count=len(candidates),
-            story_count=len(ordered_stories),
-            page_count=1,
-            pdf_filename=pdf_filename,
-            stories=ordered_stories,
-            filtered_items=audit_list[:120],
+            id=edition_id, edition_type=edition_type, issue_date=issue_date, title=cn_name,
+            window_label=win_label, window_start=win_start, window_end=win_end, created_at=now_created,
+            total_raw_count=len(candidates), story_count=len(ordered_stories),
+            page_count=max(1, round(len(ordered_stories) * 0.65)), pdf_filename=pdf_filename,
+            stories=ordered_stories, filtered_items=audit_list[:120],
         )
-
-        page_count = await asyncio.to_thread(render_edition_pdf_subprocess, edition, pdf_path)
-        edition.page_count = page_count
+        if self.settings.enable_pdf_render:
+            edition.page_count = await asyncio.to_thread(
+                render_edition_pdf_subprocess, edition, pdf_dir / pdf_filename
+            )
         edition.colophon = router.build_colophon(time.monotonic() - t0)
         self.store.save_edition(edition)
 

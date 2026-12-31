@@ -111,6 +111,7 @@ class LLMRouter:
         self.runtime = runtime
         self.llm_calls = 0
         self.flex_calls = 0
+        self.tiered_routine_calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
         self.thinking_tokens = 0
@@ -140,14 +141,30 @@ class LLMRouter:
         multiplier = 0.5 if used_flex else 1.0
         self.cost_usd += estimate_call_usd(model_name, max(0, in_tok), max(0, billed_out)) * multiplier
 
+    def resolve_tiered_editor_slot(self, is_lead_tier: bool, is_headline: bool) -> SlotModelConfig:
+        """按稿件含金量分级调度主编模型：头版满血思考、重磅降思考保文笔、常规单源走轻量 Helium 吃满 Flex 半价。"""
+        base = self.runtime.editor
+        if is_headline:
+            return base
+        if base.provider == "google" and "gemini-4" in base.model.lower():
+            if is_lead_tier:
+                return base.model_copy(update={"thinking_level": "low"})
+            self.tiered_routine_calls += 1
+            return SlotModelConfig(
+                provider="google", model="gemini-helium", thinking_level="low",
+                base_url=base.base_url, api_key_override=base.api_key_override,
+            )
+        return base if is_lead_tier else base.model_copy(update={"thinking_level": "low"})
+
     def build_colophon(self, compile_duration_sec: float) -> EditionColophon:
-        """汇总当期全部请求构建报尾出版铭牌（Colophon）对象，透明标注 Flex 半价命中次数。"""
+        """汇总当期全部请求构建报尾出版铭牌（Colophon）对象，透明标注分级主编与 Flex 半价命中次数。"""
         ext = self.runtime.extractor
         ed = self.runtime.editor
+        tier_tag = "+helium分级" if self.tiered_routine_calls > 0 else ""
         flex_tag = f" · Flex半价 {self.flex_calls}/{self.llm_calls}" if self.flex_calls > 0 else ""
         return EditionColophon(
             extractor_model=f"{ext.provider}/{ext.model} ({ext.thinking_level})",
-            editor_model=f"{ed.provider}/{ed.model} ({ed.thinking_level}{flex_tag})",
+            editor_model=f"{ed.provider}/{ed.model}{tier_tag} ({ed.thinking_level}{flex_tag})",
             llm_calls=self.llm_calls,
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
@@ -188,9 +205,10 @@ class LLMRouter:
         system_instruction: str,
         user_prompt: str,
         json_schema: dict[str, Any],
+        slot_override: SlotModelConfig | None = None,
     ) -> dict[str, Any]:
-        """调用指定槽位（初筛或主编）生成严格符合给定 JSON Schema 的结构化结果。"""
-        slot = self.runtime.extractor if slot_name == "extractor" else self.runtime.editor
+        """调用指定槽位（初筛、主编或分级覆盖插槽）生成严格符合给定 JSON Schema 的结构化结果。"""
+        slot = slot_override or (self.runtime.extractor if slot_name == "extractor" else self.runtime.editor)
         api_key = self._resolve_api_key(slot)
         if not api_key:
             raise RuntimeError(f"槽位 `{slot_name}` ({slot.provider}) 未配置有效的 API Key")

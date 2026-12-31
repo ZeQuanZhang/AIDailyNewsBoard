@@ -3,24 +3,40 @@
  *
  * 统筹管理：
  * 1. 日夜纸媒主题、安卓系统状态栏反色同步与三档字号阶梯的全局注入。
- * 2. 抖音式全屏单屏刷报主容器原地保活（跨 Tab 切换不卸载不丢篇号与篇内阅读位置）。
- * 3. 小米 HyperOS 边缘侧滑返回逐层消费栈（弹层/目录 → 回读报主栏 → 双滑退出）。
+ * 2. 纯未读优先的抖音式信封刷报舞台原地保活（默认自动滤除已读信封，底部 2px 进度线实时展示全刊真实已读比例）。
+ * 3. 小米 HyperOS 边缘侧滑返回逐层消费栈（弹层/精读信纸/目录 → 回读报主栏 → 双滑退出）。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  BookmarkedClipping, ChannelFilter, CompiledStory, ConnectionSettings,
-  EditionSummary, NewspaperEdition, PrimaryTab, ReaderPreferences,
+  BookmarkedClipping,
+  ChannelFilter,
+  CompiledStory,
+  ConnectionSettings,
+  EditionSummary,
+  NewspaperEdition,
+  PrimaryTab,
+  ReaderPreferences,
+  ReadStatusFilter,
 } from './types';
-import { findCounterpartEdition } from './types';
 import { fetchEditionById, fetchEditionList, fetchLatestEdition } from './services/api';
 import {
-  cacheEditionOffline, getCachedEdition, listCachedEditions, loadClippings,
-  loadConnectionSettings, loadReaderPreferences, loadReadStorySet, markStoryAsRead,
-  saveConnectionSettings, saveReaderPreferences, toggleStoryClipping,
+  cacheEditionOffline,
+  getCachedEdition,
+  listCachedEditions,
+  loadClippings,
+  loadConnectionSettings,
+  loadReaderPreferences,
+  loadReadStorySet,
+  markStoryAsRead,
+  saveConnectionSettings,
+  saveReaderPreferences,
+  toggleStoryClipping,
 } from './services/offlineStore';
 import {
-  subscribeNativeBackButton, syncNativeStatusBar, triggerLightHaptic,
+  subscribeNativeBackButton,
+  syncNativeStatusBar,
+  triggerLightHaptic,
 } from './services/nativeBridge';
 import { Masthead } from './components/Masthead';
 import { EditionReader } from './components/EditionReader';
@@ -47,8 +63,8 @@ export function App() {
 
   const [readSet, setReadSet] = useState<Set<string>>(() => loadReadStorySet());
   const [clippings, setClippings] = useState<BookmarkedClipping[]>(() => loadClippings());
-  const [progressPct, setProgressPct] = useState(0);
   const [activeChannel, setActiveChannel] = useState<ChannelFilter>('all');
+  const [readFilter, setReadFilter] = useState<ReadStatusFilter>('unread');
   const [focusStoryId, setFocusStoryId] = useState('');
 
   const readerBackRef = useRef<(() => boolean) | null>(null);
@@ -122,7 +138,7 @@ export function App() {
   }, [switchPrimaryTab]);
 
   /**
-   * 离线优先秒开本地缓存最新刊，再向服务端拉取最新完整早/晚报与历史索引。
+   * 离线优先秒开本地缓存最新刊，再向服务端拉取最新完整当期报纸与历史索引。
    */
   const syncLatestData = useCallback(
     async (activeConn: ConnectionSettings, isManualRefresh = false) => {
@@ -179,11 +195,12 @@ export function App() {
   }, [conn, syncLatestData]);
 
   /**
-   * 切换到指定早报或晚报，并可选空降直达具体某篇报道。
+   * 从往期报库或检索结果切换到指定期刊，并可选空降直达具体某篇报道。
    */
   const openEditionAndOptionalStory = useCallback(
     async (editionId: string, targetStoryId = '') => {
       switchPrimaryTab('reader');
+      setReadFilter('unread');
       if (targetStoryId) {
         setActiveChannel('all');
       }
@@ -212,14 +229,7 @@ export function App() {
   );
 
   /**
-   * 接收读报引擎上报的实时频道进度百分比。
-   */
-  const handleProgressUpdate = useCallback((pct: number) => {
-    setProgressPct(pct);
-  }, []);
-
-  /**
-   * 静默标记当前期刊内某篇报道为已读。
+   * 标记当前期刊内某篇报道为已读。
    */
   const handleMarkStoryRead = useCallback(
     (storyId: string) => {
@@ -265,10 +275,27 @@ export function App() {
     setConn(saveConnectionSettings(next));
   }
 
-  const counterpartEdition = useMemo(
-    () => findCounterpartEdition(edition, editionIndex),
-    [edition, editionIndex]
-  );
+  const { channelUnread, channelRead, editionReadPct } = useMemo(() => {
+    if (!edition || edition.stories.length === 0) {
+      return { channelUnread: 0, channelRead: 0, editionReadPct: 0 };
+    }
+    let totalRead = 0;
+    let chUnread = 0;
+    let chRead = 0;
+    for (const st of edition.stories) {
+      const isRead = readSet.has(`${edition.id}:${st.id}`);
+      if (isRead) totalRead += 1;
+      if (activeChannel === 'all' || st.dimension === activeChannel) {
+        if (isRead) chRead += 1;
+        else chUnread += 1;
+      }
+    }
+    return {
+      channelUnread: chUnread,
+      channelRead: chRead,
+      editionReadPct: (totalRead / edition.stories.length) * 100,
+    };
+  }, [activeChannel, edition, readSet]);
 
   return (
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--text-ink)]">
@@ -282,14 +309,11 @@ export function App() {
       >
         <Masthead
           edition={edition}
-          counterpartEdition={counterpartEdition}
-          conn={conn}
           refreshing={refreshing}
           activeChannel={activeChannel}
-          onSelectEdition={(id) => {
-            void triggerLightHaptic();
-            void openEditionAndOptionalStory(id);
-          }}
+          readFilter={readFilter}
+          unreadCount={channelUnread}
+          readCount={channelRead}
           onRefreshLatest={() => {
             void triggerLightHaptic();
             void syncLatestData(conn, true);
@@ -298,11 +322,15 @@ export function App() {
             void triggerLightHaptic();
             setActiveChannel(ch);
           }}
+          onToggleReadFilter={() => {
+            void triggerLightHaptic();
+            setReadFilter((cur) => (cur === 'unread' ? 'read' : 'unread'));
+          }}
         />
 
         {loading && !edition && (
           <div className="flex-1 flex items-center justify-center px-4 text-xs text-[var(--text-muted)]">
-            正在同步《AI观察》最新早晚报期刊...
+            正在同步《AI观察》最新当期报纸...
           </div>
         )}
 
@@ -326,8 +354,17 @@ export function App() {
             edition={edition}
             conn={conn}
             activeChannel={activeChannel}
+            readFilter={readFilter}
             tocOpen={tocOpen}
             onSetTocOpen={setTocOpen}
+            onToggleReadFilter={() => {
+              void triggerLightHaptic();
+              setReadFilter((cur) => (cur === 'unread' ? 'read' : 'unread'));
+            }}
+            onResetChannelAll={() => {
+              void triggerLightHaptic();
+              setActiveChannel('all');
+            }}
             readSet={readSet}
             clippings={clippings}
             focusStoryId={focusStoryId}
@@ -337,7 +374,6 @@ export function App() {
             onJumpCrossEditionStory={(edId, stId) =>
               void openEditionAndOptionalStory(edId, stId)
             }
-            onProgressUpdate={handleProgressUpdate}
             backHandlerRef={readerBackRef}
           />
         )}
@@ -389,7 +425,7 @@ export function App() {
       <BottomNav
         activeTab={activeTab}
         clippingCount={clippings.length}
-        editionProgressPct={progressPct}
+        editionProgressPct={editionReadPct}
         onChangeTab={(nextTab) => {
           void triggerLightHaptic();
           switchPrimaryTab(nextTab);

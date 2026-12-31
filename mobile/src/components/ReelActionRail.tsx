@@ -1,13 +1,14 @@
 /**
  * 抖音式右侧大拇指竖排极简操作列组件。
  *
- * 固定悬浮在正文右侧预留的 56px 专属安全留白槽内，绝不遮挡任何正文或图表字符，
- * 依次提供：剪报收藏、多源原文出处、跨期历史脉络、复制 Markdown、全刊目录与一键秒跳下一篇。
+ * 固定悬浮在信封卡片右侧预留的 56px 专属安全留白槽内，绝不遮挡任何标题或简介字符，
+ * 依次提供：回到顶部（首封以外动态浮现）、剪报收藏、原文出处、历史脉络、复制 Markdown、目录与跳过下封。
  */
 
 import type { CompiledStory, SourceRef } from '../types';
 import { triggerLightHaptic } from '../services/nativeBridge';
 import {
+  ArrowUpToTopIcon,
   BookmarkIcon,
   ChevronDownIcon,
   CopyMdIcon,
@@ -22,6 +23,7 @@ interface ReelActionRailProps {
   totalCount: number;
   isClipped: boolean;
   hasNext: boolean;
+  onBackToTop: () => void;
   onToggleClipping: (story: CompiledStory) => void;
   onOpenSources: (headline: string, refs: SourceRef[]) => void;
   onOpenTimeline: (story: CompiledStory) => void;
@@ -39,6 +41,7 @@ export function ReelActionRail({
   totalCount,
   isClipped,
   hasNext,
+  onBackToTop,
   onToggleClipping,
   onOpenSources,
   onOpenTimeline,
@@ -49,8 +52,23 @@ export function ReelActionRail({
   return (
     <aside
       aria-label="快捷阅读操作栏"
-      className="absolute right-1.5 bottom-5 z-20 w-[46px] flex flex-col items-center gap-3.5 text-[10.5px] text-[var(--text-secondary)]"
+      className="absolute right-1.5 bottom-4 z-20 w-[46px] flex flex-col items-center gap-3 text-[10.5px] text-[var(--text-secondary)]"
     >
+      {currentIndex > 0 && (
+        <button
+          type="button"
+          data-testid="reel-back-to-top"
+          onClick={onBackToTop}
+          aria-label="回到第 1 封"
+          className="flex flex-col items-center gap-0.5 text-[var(--accent-red)] font-bold active:scale-95 transition-transform"
+        >
+          <span className="w-8 h-8 rounded-full border border-[var(--accent-red)]/45 bg-[var(--bg-elevated)] flex items-center justify-center shadow-xs">
+            <ArrowUpToTopIcon className="w-4 h-4" />
+          </span>
+          <span className="whitespace-nowrap">顶部</span>
+        </button>
+      )}
+
       <button
         type="button"
         onClick={() => onToggleClipping(story)}
@@ -112,8 +130,8 @@ export function ReelActionRail({
         <button
           type="button"
           onClick={onSkipNext}
-          aria-label="跳过并进入下一篇"
-          className="mt-0.5 w-9 h-9 rounded-full border border-[var(--border-rule)] bg-[var(--bg-elevated)]/95 text-[var(--text-ink)] flex items-center justify-center shadow-xs active:bg-[var(--accent-red-soft)] active:text-[var(--accent-red)]"
+          aria-label="跳过并进入下一封"
+          className="mt-0.5 w-8 h-8 rounded-full border border-[var(--border-rule)] bg-[var(--bg-elevated)]/95 text-[var(--text-ink)] flex items-center justify-center shadow-xs active:bg-[var(--accent-red-soft)] active:text-[var(--accent-red)]"
         >
           <ChevronDownIcon className="w-4 h-4" />
         </button>

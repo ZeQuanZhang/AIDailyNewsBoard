@@ -8,6 +8,7 @@
 export type EditionType = 'morning' | 'evening';
 export type DimensionKey = 'headline' | 'intl_tech' | 'cn_tech' | 'intl_biz' | 'cn_biz';
 export type ChannelFilter = 'all' | DimensionKey;
+export type ReadStatusFilter = 'unread' | 'read';
 export type LLMProvider = 'google' | 'openai' | 'anthropic';
 export type PrimaryTab = 'reader' | 'analytics' | 'archive' | 'settings';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -207,29 +208,6 @@ export function detectVisualBadgeLabel(visualHtml: string): '' | '图表' | '三
     return '三线表';
   }
   return '图表';
-}
-
-/**
- * 在历史索引中查找当前期刊对应的早报或晚报（优先同日期另一刊，其次最近一期异类刊）。
- */
-export function findCounterpartEdition(
-  current: NewspaperEdition | null,
-  indexList: EditionSummary[]
-): EditionSummary | null {
-  if (!current) return null;
-  const targetType = current.edition_type === 'morning' ? 'evening' : 'morning';
-  const sameDay = indexList.find(
-    (item) =>
-      item.issue_date === current.issue_date &&
-      item.edition_type === targetType &&
-      item.id !== current.id
-  );
-  if (sameDay) return sameDay;
-  return (
-    indexList.find(
-      (item) => item.edition_type === targetType && item.id !== current.id
-    ) || null
-  );
 }
 
 /**

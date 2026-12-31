@@ -166,7 +166,7 @@ class CompiledStory(BaseModel):
     dateline: str
     headline: str
     brief: str = ""
-    significance_score: int = Field(default=5, ge=1, le=10)
+    significance_score: int | None = Field(default=None, ge=1, le=10)
     paragraphs: list[str]
     entities: list[str] = Field(default_factory=list)
     chart: ChartSpec | None = None

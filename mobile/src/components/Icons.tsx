@@ -196,3 +196,15 @@ export function ArrowLeftIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+/**
+ * 回到顶部图标（顶横线加向上箭头，用于信封流回第 1 封及长文滚回顶部）。
+ */
+export function ArrowUpToTopIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" className={className} aria-hidden="true">
+      <path d="M5 5h14" strokeLinecap="round" />
+      <path d="M12 20V9M7.5 13.5 12 9l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

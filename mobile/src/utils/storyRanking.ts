@@ -61,7 +61,11 @@ export function isRollingReleaseStory(story: CompiledStory): boolean {
 /**
  * 计算单篇报道在手机端「精选」流中的综合含金量优先级分值。
  */
-export function computeStoryPriority(story: CompiledStory, originalPos: number): number {
+export function computeStoryPriority(
+  story: CompiledStory,
+  originalPos: number,
+  useHeuristicScore: boolean
+): number {
   const isRolling = isRollingReleaseStory(story);
   if (story.dimension === 'headline') {
     return 1000 - originalPos * 0.5 + story.sources.length * 10;
@@ -71,7 +75,7 @@ export function computeStoryPriority(story: CompiledStory, originalPos: number):
   }
 
   let score =
-    typeof story.significance_score === 'number'
+    !useHeuristicScore && typeof story.significance_score === 'number'
       ? story.significance_score * 16
       : 80;
 
@@ -85,9 +89,8 @@ export function computeStoryPriority(story: CompiledStory, originalPos: number):
     score += 8;
   }
 
-  // 对尚未携带后端 significance_score 的旧刊执行确定性含金量补分，立即可改善阅读排序
-  if (typeof story.significance_score !== 'number') {
-    const headline = story.headline;
+  const headline = story.headline;
+  if (useHeuristicScore) {
     if (FLAGSHIP_ENTITY_PATTERNS.some((re) => re.test(headline))) {
       score += 22;
     }
@@ -99,6 +102,14 @@ export function computeStoryPriority(story: CompiledStory, originalPos: number):
     }
     if (LOW_SIGNAL_PATTERNS.some((re) => re.test(headline))) {
       score -= 26;
+    }
+  } else {
+    // 新刊同分情况下优先将头部厂商与重大动作排前
+    if (FLAGSHIP_ENTITY_PATTERNS.some((re) => re.test(headline))) {
+      score += 4;
+    }
+    if (HIGH_IMPACT_PATTERNS.some((re) => re.test(headline))) {
+      score += 3;
     }
   }
 
@@ -154,10 +165,13 @@ export function buildRankedChannelItems(
   edition: NewspaperEdition,
   channel: ChannelFilter
 ): OrderedStoryItem[] {
+  const hasRealBackendScores = edition.stories.some(
+    (s) => typeof s.significance_score === 'number' && s.significance_score !== 5
+  );
   const candidates = edition.stories
     .map((story, idx) => ({
       story,
-      priority: computeStoryPriority(story, idx),
+      priority: computeStoryPriority(story, idx, !hasRealBackendScores),
     }))
     .filter(({ story }) => channel === 'all' || story.dimension === channel);
 

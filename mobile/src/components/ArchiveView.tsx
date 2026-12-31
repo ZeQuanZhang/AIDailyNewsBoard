@@ -2,13 +2,12 @@
  * 往期报库书架、跨期深度全文报道检索与个人剪报夹视图组件（Tab 3：往期报库）。
  *
  * 升级为独立一级全屏视图：
- * 1. 「全部往期期刊」：展示所有历史早报/晚报/跨周末合刊、本地离线缓存徽章、单期阅读进度与 A4 PDF 直达按钮。
+ * 1. 「全部往期期刊」：展示所有历史早报/晚报/跨周末合刊、本地离线缓存徽章与单期阅读进度。
  * 2. 跨期全文报道搜索引擎：输入模型/公司名直接搜出所有历史期数中的具体文章标题与摘要片段，点击直达对应期数的对应段落。
  * 3. 「我的剪报」：集中管理通勤途中收藏的重点报道，支持一键复制 Markdown、回跳原刊或移除收藏。
  */
 
 import { useEffect, useState } from 'react';
-import { Browser } from '@capacitor/browser';
 import type {
   BookmarkedClipping,
   ConnectionSettings,
@@ -16,7 +15,6 @@ import type {
   StorySearchHit,
 } from '../types';
 import {
-  buildEditionPdfUrl,
   fetchEditionList,
   searchArchiveStories,
 } from '../services/api';
@@ -291,15 +289,9 @@ export function ArchiveView({
                         </div>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          Browser.open({ url: buildEditionPdfUrl(conn, ed.id) })
-                        }
-                        className="tabular-nums min-h-[34px] px-2.5 text-xs font-semibold text-[var(--accent-red)] border border-[var(--accent-red)]/50 shrink-0"
-                      >
-                        PDF ({ed.page_count}页)
-                      </button>
+                      <span className="tabular-nums px-2 py-1 text-[11px] font-medium bg-[var(--bg-subtle)] text-[var(--text-secondary)] shrink-0 whitespace-nowrap">
+                        {ed.story_count} 篇
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">

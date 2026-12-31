@@ -63,6 +63,7 @@ class AppSettings(BaseSettings):
 
     outbound_proxy_url: str = ""
     wewe_rss_base_url: str = ""
+    enable_pdf_render: bool = True
 
     extractor_provider: LLMProvider = "google"
     extractor_model: str = "gemini-helium"

@@ -130,11 +130,13 @@ async def enforce_story_style(story: CompiledStory, router: "LLMRouter | None" =
         f"【质检命中的违规项】\n- " + "\n- ".join(violations)
     )
     try:
+        fast_slot = router.resolve_tiered_editor_slot(is_lead_tier=False, is_headline=False)
         fixed = await router.generate_structured_json(
             slot_name="editor",
             system_instruction=rewrite_system,
             user_prompt=rewrite_input,
             json_schema=REWRITE_SCHEMA,
+            slot_override=fast_slot,
         )
         new_headline = str(fixed.get("headline", "")).strip()
         new_paras = [

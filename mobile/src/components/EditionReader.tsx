@@ -2,9 +2,10 @@
  * 抖音式信封刷报协调容器组件（Tab 1：读报）。
  *
  * 统筹协调：
- * 1. 按当前频道（默认「精选」含金量全局降序或单板块筛选）生成有序信封流与游标持久化。
- * 2. DouyinReelReader（全屏任意位置秒划信封流）与 EnvelopeLetterSheet（轻点飞出展开精读信纸）。
- * 3. 仅在实际拆封阅读时打标「已拆封」，保持未展开划过的新闻为未读；并接入小米边缘侧滑返回逐层消费栈。
+ * 1. 默认严格只展示「未读」信封（readFilter === 'unread'），正在展开阅读的信封通过 sessionPinnedIds 稳住画面，
+ *    收起折回瞬间自动从「未读」队列移除并滑向下一封未读，彻底杜绝已读信封干扰。
+ * 2. 支持顶栏一键在「未读 / 已读」队列间切换，支持右侧栏与精读长文双场景一键回到顶部。
+ * 3. 完整接入小米边缘侧滑返回逐层消费栈（看图 -> 脉络 -> 信源 -> 折回精读信纸 -> 关闭目录）。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,14 +16,12 @@ import type {
   CompiledStory,
   ConnectionSettings,
   NewspaperEdition,
+  OrderedStoryItem,
+  ReadStatusFilter,
   SourceRef,
 } from '../types';
 import { buildRankedChannelItems } from '../utils/storyRanking';
-import {
-  formatStoryAsMarkdown,
-  loadEditionCursorIndex,
-  saveEditionCursorIndex,
-} from '../services/offlineStore';
+import { formatStoryAsMarkdown } from '../services/offlineStore';
 import { triggerLightHaptic } from '../services/nativeBridge';
 import { getChannelLabel } from './Masthead';
 import { DouyinReelReader } from './DouyinReelReader';
@@ -38,8 +37,11 @@ interface EditionReaderProps {
   edition: NewspaperEdition;
   conn: ConnectionSettings;
   activeChannel: ChannelFilter;
+  readFilter: ReadStatusFilter;
   tocOpen: boolean;
   onSetTocOpen: (open: boolean) => void;
+  onToggleReadFilter: () => void;
+  onResetChannelAll: () => void;
   readSet: Set<string>;
   clippings: BookmarkedClipping[];
   focusStoryId: string;
@@ -47,19 +49,21 @@ interface EditionReaderProps {
   onMarkRead: (storyId: string) => void;
   onToggleClipping: (story: CompiledStory) => void;
   onJumpCrossEditionStory: (editionId: string, storyId: string) => void;
-  onProgressUpdate: (pct: number) => void;
   backHandlerRef: MutableRefObject<(() => boolean) | null>;
 }
 
 /**
- * 渲染抖音式信封刷报流、点击飞出精读信纸与按需弹出的抽屉集合。
+ * 渲染纯未读优先的抖音式信封刷报流、点击飞出精读信纸与底部抽屉集合。
  */
 export function EditionReader({
   edition,
   conn,
   activeChannel,
+  readFilter,
   tocOpen,
   onSetTocOpen,
+  onToggleReadFilter,
+  onResetChannelAll,
   readSet,
   clippings,
   focusStoryId,
@@ -67,16 +71,16 @@ export function EditionReader({
   onMarkRead,
   onToggleClipping,
   onJumpCrossEditionStory,
-  onProgressUpdate,
   backHandlerRef,
 }: EditionReaderProps) {
-  const orderedItems = useMemo(
+  const allChannelItems = useMemo(
     () => buildRankedChannelItems(edition, activeChannel),
     [edition, activeChannel]
   );
-  const [activeIndex, setActiveIndex] = useState<number>(() =>
-    activeChannel === 'all' ? loadEditionCursorIndex(edition.id) : 0
-  );
+
+  // 记录本次拆封会话期间临时驻留的报道 ID，确保阅读中途列表不抽动，收起瞬间自动移出未读流
+  const [sessionPinnedIds, setSessionPinnedIds] = useState<Set<string>>(() => new Set());
+  const [activeIndex, setActiveIndex] = useState<number>(0);
   const [letterOpen, setLetterOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -92,6 +96,38 @@ export function EditionReader({
 
   const letterCloseRef = useRef<(() => void) | null>(null);
 
+  const { visibleItems, oppositeCount } = useMemo(() => {
+    let unreadTotal = 0;
+    let readTotal = 0;
+    const filtered: CompiledStory[] = [];
+
+    for (const { story } of allChannelItems) {
+      const isRead = readSet.has(`${edition.id}:${story.id}`);
+      if (isRead) {
+        readTotal += 1;
+      } else {
+        unreadTotal += 1;
+      }
+      const isPinned = sessionPinnedIds.has(story.id);
+      if (readFilter === 'unread') {
+        if (!isRead || isPinned) filtered.push(story);
+      } else if (isRead || isPinned) {
+        filtered.push(story);
+      }
+    }
+
+    const reindexed: OrderedStoryItem[] = filtered.map((story, idx) => ({
+      story,
+      index: idx,
+      serial: String(idx + 1).padStart(2, '0'),
+    }));
+
+    return {
+      visibleItems: reindexed,
+      oppositeCount: readFilter === 'unread' ? readTotal : unreadTotal,
+    };
+  }, [allChannelItems, edition.id, readFilter, readSet, sessionPinnedIds]);
+
   /**
    * 展示底部轻量操作提示。
    */
@@ -102,40 +138,35 @@ export function EditionReader({
     }, 2000);
   }, []);
 
-  // 切换期数或频道时恢复游标（「精选」恢复上次位次，单板块从该版第 1 封起刷）并收起展开页
+  // 切换期数、频道或未读/已读视图时，回到该队列第 1 封并清理会话驻留锁
   useEffect(() => {
     setLetterOpen(false);
-    const initial = activeChannel === 'all' ? loadEditionCursorIndex(edition.id) : 0;
-    const clamped = Math.min(Math.max(0, initial), Math.max(0, orderedItems.length - 1));
-    setActiveIndex(clamped);
-  }, [activeChannel, edition.id, orderedItems.length]);
+    setSessionPinnedIds(new Set());
+    setActiveIndex(0);
+  }, [activeChannel, edition.id, readFilter]);
 
-  // 跨视图（信源分布、往期搜索、剪报夹、历史脉络）直达目标报道并自动拆封展开
+  // 跨视图（信源分布、往期搜索、剪报夹、历史脉络）直达目标报道并立即拆封展开
   useEffect(() => {
-    if (!focusStoryId || orderedItems.length === 0) return;
-    const hit = orderedItems.find((it) => it.story.id === focusStoryId);
-    if (hit) {
-      setActiveIndex(hit.index);
-      if (activeChannel === 'all') {
-        saveEditionCursorIndex(edition.id, hit.index);
-      }
-      onMarkRead(hit.story.id);
+    if (!focusStoryId || allChannelItems.length === 0) return;
+    const exists = allChannelItems.some((it) => it.story.id === focusStoryId);
+    if (exists) {
+      setSessionPinnedIds(new Set([focusStoryId]));
+      onMarkRead(focusStoryId);
       setLetterOpen(true);
     }
     onClearFocusStory();
-  }, [activeChannel, edition.id, focusStoryId, onClearFocusStory, onMarkRead, orderedItems]);
+  }, [allChannelItems, focusStoryId, onClearFocusStory, onMarkRead]);
 
-  // 持久化「精选」游标并驱动底部 2px 进度细线
+  // 当通过 focusStoryId 或目录选定带 sessionPinnedIds 的目标稿件时，自动对齐其当前可见索引
   useEffect(() => {
-    if (orderedItems.length === 0) return;
-    const clamped = Math.min(Math.max(0, activeIndex), orderedItems.length - 1);
-    if (activeChannel === 'all') {
-      saveEditionCursorIndex(edition.id, clamped);
+    if (!letterOpen || sessionPinnedIds.size !== 1) return;
+    const targetId = Array.from(sessionPinnedIds)[0];
+    const idx = visibleItems.findIndex((it) => it.story.id === targetId);
+    if (idx >= 0 && idx !== activeIndex) {
+      setActiveIndex(idx);
     }
-    onProgressUpdate(((clamped + 1) / orderedItems.length) * 100);
-  }, [activeChannel, activeIndex, edition.id, onProgressUpdate, orderedItems.length]);
+  }, [activeIndex, letterOpen, sessionPinnedIds, visibleItems]);
 
-  // 注册安卓边缘侧滑返回逐层消费栈：看图 -> 脉络 -> 信源 -> 折回精读信纸 -> 关闭目录
   useEffect(() => {
     backHandlerRef.current = () => {
       if (lightboxData) {
@@ -155,6 +186,7 @@ export function EditionReader({
           letterCloseRef.current();
         } else {
           setLetterOpen(false);
+          setSessionPinnedIds(new Set());
         }
         return true;
       }
@@ -169,28 +201,69 @@ export function EditionReader({
     };
   }, [backHandlerRef, letterOpen, lightboxData, onSetTocOpen, sourceModal, timelineStory, tocOpen]);
 
-  /**
-   * 拆封当前信封飞出精读全文，并打标该篇已拆封已读。
-   */
-  const handleOpenCurrentLetter = useCallback(() => {
-    const cur = orderedItems[activeIndex];
-    if (!cur) return;
-    onMarkRead(cur.story.id);
-    setLetterOpen(true);
-  }, [activeIndex, onMarkRead, orderedItems]);
+  const safeIndex = Math.min(Math.max(0, activeIndex), Math.max(0, visibleItems.length - 1));
 
   /**
-   * 在已展开的精读页末尾点击「直接看下一封」，无缝切到下一篇全文并同步底层信封游标。
+   * 拆封当前信封飞出精读全文，暂锁队列位置并记录已读。
    */
-  const handleAdvanceNextInLetter = useCallback(() => {
-    const nextIdx = activeIndex + 1;
-    if (nextIdx >= orderedItems.length) {
-      showToast('已读完当前频道全部报道');
+  const handleOpenCurrentLetter = useCallback(() => {
+    const cur = visibleItems[safeIndex];
+    if (!cur) return;
+    setSessionPinnedIds((prev) => {
+      const next = new Set(prev);
+      next.add(cur.story.id);
+      return next;
+    });
+    onMarkRead(cur.story.id);
+    setLetterOpen(true);
+  }, [onMarkRead, safeIndex, visibleItems]);
+
+  /**
+   * 收起精读信纸完成瞬间：在「未读」模式下自动移除本次已读信封，并将游标平滑衔接至紧随其后的下一封未读。
+   */
+  const handleLetterClosed = useCallback(() => {
+    if (readFilter === 'unread' && sessionPinnedIds.size > 0) {
+      let removedBefore = 0;
+      for (let i = 0; i < safeIndex; i += 1) {
+        const item = visibleItems[i];
+        if (item && readSet.has(`${edition.id}:${item.story.id}`)) {
+          removedBefore += 1;
+        }
+      }
+      const nextRemaining = visibleItems.filter(
+        (it) => !readSet.has(`${edition.id}:${it.story.id}`)
+      ).length;
+      const nextIdx = Math.min(
+        Math.max(0, safeIndex - removedBefore),
+        Math.max(0, nextRemaining - 1)
+      );
+      setSessionPinnedIds(new Set());
+      setLetterOpen(false);
+      setActiveIndex(nextIdx);
       return;
     }
+    setSessionPinnedIds(new Set());
+    setLetterOpen(false);
+  }, [edition.id, readFilter, readSet, safeIndex, sessionPinnedIds.size, visibleItems]);
+
+  /**
+   * 在已展开的精读页末尾点击「直接看下一封」，无缝切入下一封未读正文并纳入会话驻留集合。
+   */
+  const handleAdvanceNextInLetter = useCallback(() => {
+    const nextIdx = safeIndex + 1;
+    if (nextIdx >= visibleItems.length) {
+      showToast('已读完当前队列最后一封');
+      return;
+    }
+    const target = visibleItems[nextIdx];
+    setSessionPinnedIds((prev) => {
+      const next = new Set(prev);
+      next.add(target.story.id);
+      return next;
+    });
+    onMarkRead(target.story.id);
     setActiveIndex(nextIdx);
-    onMarkRead(orderedItems[nextIdx].story.id);
-  }, [activeIndex, onMarkRead, orderedItems, showToast]);
+  }, [onMarkRead, safeIndex, showToast, visibleItems]);
 
   /**
    * 复制单篇报道为纯净带出处 Markdown。
@@ -222,24 +295,31 @@ export function EditionReader({
     [clippings]
   );
 
-  const safeIndex = Math.min(Math.max(0, activeIndex), Math.max(0, orderedItems.length - 1));
-  const currentItem = orderedItems[safeIndex] || null;
-  const nextItem = safeIndex < orderedItems.length - 1 ? orderedItems[safeIndex + 1] : null;
+  const currentItem = visibleItems[safeIndex] || null;
+  const nextItem = safeIndex < visibleItems.length - 1 ? visibleItems[safeIndex + 1] : null;
   const channelLabel = getChannelLabel(activeChannel);
+  const currentInAllIdx = currentItem
+    ? Math.max(0, allChannelItems.findIndex((it) => it.story.id === currentItem.story.id))
+    : 0;
 
   return (
     <>
       <DouyinReelReader
         edition={edition}
-        items={orderedItems}
+        items={visibleItems}
         activeIndex={safeIndex}
         channelLabel={channelLabel}
+        isAllChannel={activeChannel === 'all'}
+        readFilter={readFilter}
+        oppositeCount={oppositeCount}
         isLetterOpen={letterOpen}
         readSet={readSet}
         clippingKeys={clippingKeys}
         onChangeIndex={setActiveIndex}
         onOpenLetter={handleOpenCurrentLetter}
         onOpenToc={() => onSetTocOpen(true)}
+        onToggleReadFilter={onToggleReadFilter}
+        onResetChannelAll={onResetChannelAll}
         onToggleClipping={handleToggleClipWithFeedback}
         onCopyMarkdown={(st) => void handleCopyMarkdown(st)}
         onOpenSources={(headline, refs) => setSourceModal({ headline, refs })}
@@ -252,10 +332,10 @@ export function EditionReader({
           edition={edition}
           item={currentItem}
           nextItem={nextItem}
-          total={orderedItems.length}
+          total={visibleItems.length}
           isClipped={clippingKeys.has(`${edition.id}:${currentItem.story.id}`)}
           closeTriggerRef={letterCloseRef}
-          onClosed={() => setLetterOpen(false)}
+          onClosed={handleLetterClosed}
           onAdvanceNext={handleAdvanceNextInLetter}
           onToggleClipping={handleToggleClipWithFeedback}
           onCopyMarkdown={(st) => void handleCopyMarkdown(st)}
@@ -269,18 +349,17 @@ export function EditionReader({
 
       <FloatingTocDrawer
         edition={edition}
-        items={orderedItems}
-        activeIndex={safeIndex}
+        items={allChannelItems}
+        activeIndex={currentInAllIdx}
         readSet={readSet}
         isOpen={tocOpen}
         onClose={() => onSetTocOpen(false)}
-        onSelectStoryIndex={(idx) => {
-          setActiveIndex(idx);
-          const picked = orderedItems[idx];
-          if (picked) {
-            onMarkRead(picked.story.id);
-            setLetterOpen(true);
-          }
+        onSelectStoryIndex={(idxInAll) => {
+          const picked = allChannelItems[idxInAll];
+          if (!picked) return;
+          setSessionPinnedIds(new Set([picked.story.id]));
+          onMarkRead(picked.story.id);
+          setLetterOpen(true);
         }}
       />
 
