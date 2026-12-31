@@ -94,7 +94,7 @@ def extract_json_payload(raw_text: str) -> Any:
 
 
 def _needs_proxy_for_url(base_url: str, proxy_url: str) -> bool:
-    """判断给定大模型 API 地址是否属于需要走海外代理的境外域名。"""
+    """判断给定大模型 API 地址是否需要经由配置的出站 HTTP/SOCKS 代理转发（国内常见域名与私有网段直接连接）。"""
     if not proxy_url:
         return False
     if not base_url:

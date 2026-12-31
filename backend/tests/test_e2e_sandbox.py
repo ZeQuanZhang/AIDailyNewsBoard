@@ -358,6 +358,35 @@ def verify_pdf_and_api_end_to_end(sandbox: Path, bar_svg: str, table_html: str) 
         )
         assert toggled.status_code == 200 and toggled.json()["enabled"] is False
 
+        # 验证 SSRF 内网与云元数据地址阻断以及默认模板弱口令自动拒绝
+        for bad_url in (
+            "http://127.0.0.1:8080/feed.xml",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://100.100.100.200/latest/meta-data/",
+        ):
+            ssrf_res = client.post(
+                "/api/sources",
+                json={"name": "Bad", "url": bad_url},
+                headers=headers,
+            )
+            assert ssrf_res.status_code == 400
+
+    weak_app = create_app(
+        settings=AppSettings(
+            app_api_token="change-me-to-a-strong-random-token",
+            data_dir=sandbox / "weak_data",
+        ),
+        start_scheduler=False,
+    )
+    with TestClient(weak_app) as weak_client:
+        assert (
+            weak_client.get(
+                "/api/editions",
+                headers={"Authorization": "Bearer change-me-to-a-strong-random-token"},
+            ).status_code
+            == 401
+        )
+
     return out_pdf
 
 

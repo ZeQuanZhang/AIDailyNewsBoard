@@ -36,6 +36,8 @@ class PublishCoordinator:
             store=store,
             proxy_url=settings.outbound_proxy_url,
             wewe_rss_url=settings.wewe_rss_base_url,
+            user_agent=settings.collector_user_agent,
+            respect_robots=settings.respect_robots_txt,
         )
         self.pipeline = EditorialPipeline(settings=settings, store=store)
         self.tz = ZoneInfo(settings.app_timezone)
@@ -63,11 +65,13 @@ class PublishCoordinator:
         """执行一次全信源静默采集巡检并返回统计结果。"""
         logger.info("启动后台全信源巡检采集...")
         stats = await self.collector.collect_all_enabled()
+        pruned = self.store.prune_expired_raw_articles(self.settings.raw_retention_days)
         logger.info(
-            "采集巡检完成：成功 %s/%s 个信源，新增入库 %s 篇",
+            "采集巡检完成：成功 %s/%s 个信源，新增入库 %s 篇，清理过期原文缓存 %s 篇",
             stats["succeeded_sources"],
             stats["total_sources"],
             stats["inserted_articles"],
+            pruned,
         )
         return stats
 

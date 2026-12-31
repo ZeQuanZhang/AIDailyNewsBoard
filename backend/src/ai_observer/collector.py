@@ -1,9 +1,9 @@
 """多源异构情报并发采集、正文提纯与本地零 Token 粗筛引擎。
 
-支持三类采集协议与国内/海外双通道自动分流：
+支持三类采集协议与直连/出站代理双通道自动分流：
 1. 标准 RSS / Atom / GitHub Release Atom 订阅流解析。
-2. 无 RSS 官方站与资讯站（如 AIBase、晚点、Anthropic、xAI、HF Papers）列表页抓取与正文提取。
-3. WeWe-RSS 服务自动发现与微信公众号全文同步。
+2. 无 RSS 官方站与资讯站列表页抓取与正文提取（自动遵循站点 robots.txt 声明并做单站礼貌限速）。
+3. 可选外部自建 Atom/RSS 桥接服务自动发现与同步。
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.robotparser import RobotFileParser
 
 import feedparser
 import httpx
@@ -25,21 +26,13 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from ai_observer.models import FilteredItemAudit, RawArticle, SourceConfig
 from ai_observer.storage import ObserverStore
 
-USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+DEFAULT_USER_AGENT = (
+    "AIDailyNewsBoard/0.1 (+https://github.com/ZeQuanZhang/AIDailyNewsBoard; personal-rss-reader)"
 )
 
 PRIMARY_REF_DOMAINS = (
-    "github.com",
-    "huggingface.co",
-    "arxiv.org",
-    "openai.com",
-    "anthropic.com",
-    "deepmind.google",
-    "blog.google",
-    "qwenlm.github.io",
-    "modelscope.cn",
+    "github.com", "huggingface.co", "arxiv.org", "openai.com", "anthropic.com",
+    "deepmind.google", "blog.google", "qwenlm.github.io", "modelscope.cn",
 )
 
 # 综合科技站（如 IT之家、36氪、Hacker News）本地零 Token 宽口径 AI 信号词表
@@ -169,24 +162,56 @@ def extract_html_published_at(page_html: str, url: str, fallback: datetime) -> d
 
 
 class NewsCollector:
-    """支持国内直连与海外代理双通道并发拉取的多源情报采集器。"""
+    """支持直连与出站代理分流、遵循 robots.txt 协议与单站限速的合规采集器。"""
 
-    def __init__(self, store: ObserverStore, proxy_url: str = "", wewe_rss_url: str = "") -> None:
-        """初始化存储句柄、海外出口代理地址及 WeWe-RSS 服务地址。"""
+    def __init__(
+        self,
+        store: ObserverStore,
+        proxy_url: str = "",
+        wewe_rss_url: str = "",
+        user_agent: str = DEFAULT_USER_AGENT,
+        respect_robots: bool = True,
+    ) -> None:
+        """初始化存储句柄、可选出站代理地址、透明 User-Agent 及 robots.txt 检查缓存。"""
         self.store = store
         self.proxy_url = proxy_url.strip()
         self.wewe_rss_url = wewe_rss_url.strip().rstrip("/")
+        self.user_agent = user_agent.strip() or DEFAULT_USER_AGENT
+        self.respect_robots = respect_robots
+        self._robots_cache: dict[str, RobotFileParser | None] = {}
 
     def _build_client(self, use_proxy: bool) -> httpx.AsyncClient:
-        """按信源是否需要海外代理解析对应的异步 HTTP 客户端（国内源强制禁用环境代理直连）。"""
+        """按信源配置创建异步 HTTP 客户端（未开启代理的信源强制忽略环境代理直接连接）。"""
         proxy = self.proxy_url if (use_proxy and self.proxy_url) else None
         return httpx.AsyncClient(
             proxy=proxy,
             trust_env=False,
             timeout=httpx.Timeout(20.0, connect=10.0),
             follow_redirects=True,
-            headers={"User-Agent": USER_AGENT},
+            headers={"User-Agent": self.user_agent},
         )
+
+    async def _is_allowed_by_robots(self, client: httpx.AsyncClient, target_url: str) -> bool:
+        """按 RFC 9309 拉取并缓存目标站点 robots.txt，校验当前网页路径是否允许抓取。"""
+        if not self.respect_robots:
+            return True
+        parsed = urlparse(target_url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._robots_cache:
+            rp = RobotFileParser()
+            try:
+                resp = await client.get(f"{origin}/robots.txt", timeout=6.0)
+                if resp.status_code == 200 and "text" in resp.headers.get("content-type", "text"):
+                    rp.parse(resp.text.splitlines())
+                    self._robots_cache[origin] = rp
+                else:
+                    self._robots_cache[origin] = None
+            except Exception:
+                self._robots_cache[origin] = None
+        cached = self._robots_cache.get(origin)
+        if cached is None:
+            return True
+        return cached.can_fetch(self.user_agent, target_url)
 
     @retry(stop=stop_after_attempt(2), wait=wait_exponential(multiplier=1, min=1, max=4), reraise=True)
     async def _fetch_text(self, client: httpx.AsyncClient, url: str) -> str:
@@ -248,6 +273,9 @@ class NewsCollector:
                 title = BeautifulSoup(str(entry.get("title", "")), "html.parser").get_text(" ").strip()
                 if not link or not title:
                     continue
+                art_id = make_article_id(link)
+                if self.store.has_raw_article(art_id):
+                    continue
                 raw_html = ""
                 if entry.get("content"):
                     raw_html = str(entry["content"][0].get("value", ""))
@@ -256,8 +284,13 @@ class NewsCollector:
 
                 body_text = clean_html_to_text(raw_html, link)
                 outbound = extract_outbound_primary_links(raw_html, link)
-                if len(body_text) < 220 and not link.endswith(".atom"):
+                if (
+                    len(body_text) < 220
+                    and not link.endswith(".atom")
+                    and await self._is_allowed_by_robots(client, link)
+                ):
                     try:
+                        await asyncio.sleep(0.4)
                         page_html = await self._fetch_text(client, link)
                         full_text = clean_html_to_text(page_html, link)
                         if len(full_text) > len(body_text):
@@ -302,6 +335,13 @@ class NewsCollector:
         filtered: list[FilteredItemAudit] = []
         base_host = urlparse(source.url).netloc
         async with self._build_client(source.use_proxy) as client:
+            if not await self._is_allowed_by_robots(client, source.url):
+                return [], [
+                    FilteredItemAudit(
+                        title=source.name, source_name=source.name,
+                        url=source.url, reason="站点 robots.txt 声明禁止列表抓取，已合规跳过",
+                    )
+                ]
             index_html = await self._fetch_text(client, source.url)
             soup = BeautifulSoup(index_html, "html.parser")
             candidates: list[tuple[str, str]] = []
@@ -324,7 +364,12 @@ class NewsCollector:
                     break
 
             for title, link in candidates:
+                if self.store.has_raw_article(make_article_id(link)):
+                    continue
+                if not await self._is_allowed_by_robots(client, link):
+                    continue
                 try:
+                    await asyncio.sleep(0.5)
                     page_html = await self._fetch_text(client, link)
                 except Exception:
                     continue

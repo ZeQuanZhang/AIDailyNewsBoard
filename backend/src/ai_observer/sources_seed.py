@@ -16,7 +16,7 @@ from ai_observer.models import SourceConfig
 def build_default_sources() -> list[SourceConfig]:
     """构建并返回系统首次启动时注入数据库的初始全球 AI 信源列表。"""
     raw_defs: list[dict] = [
-        # === 1. 国内垂直站与主流深度科技媒体（直连，不走海外代理） ===
+        # === 1. 国内垂直站与主流深度科技媒体（直接连接） ===
         {
             "id": "cn-ithome",
             "name": "IT之家",

@@ -142,6 +142,20 @@ class ObserverStore:
             cur = conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
             return cur.rowcount > 0
 
+    def has_raw_article(self, article_id: str) -> bool:
+        """检查指定规范化主键的文章是否已在本地库中，避免重复回源请求原站点详情页。"""
+        with self._conn() as conn:
+            return conn.execute("SELECT 1 FROM raw_articles WHERE id = ?", (article_id,)).fetchone() is not None
+
+    def prune_expired_raw_articles(self, keep_days: int = 14) -> int:
+        """定期清理超过保留天数的临时原始正文缓存，落实数据最小化留存并控制数据库体积。"""
+        if keep_days <= 0:
+            return 0
+        cutoff_ts = datetime.now(timezone.utc).timestamp() - keep_days * 86400.0
+        with self._conn() as conn:
+            cur = conn.execute("DELETE FROM raw_articles WHERE fetched_ts < ?", (cutoff_ts,))
+            return cur.rowcount
+
     def save_raw_articles(self, articles: list[RawArticle]) -> int:
         """批量保存新抓取的原始文章，按 URL 自动忽略已入库旧条目，返回新增篇数。"""
         added = 0
@@ -150,19 +164,8 @@ class ObserverStore:
                 pub_ts = art.published_at.astimezone(timezone.utc).timestamp()
                 fetch_ts = art.fetched_at.astimezone(timezone.utc).timestamp()
                 cur = conn.execute(
-                    """
-                    INSERT OR IGNORE INTO raw_articles
-                    (id, url, source_id, published_ts, fetched_ts, payload_json)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        art.id,
-                        art.url,
-                        art.source_id,
-                        pub_ts,
-                        fetch_ts,
-                        art.model_dump_json(),
-                    ),
+                    "INSERT OR IGNORE INTO raw_articles (id, url, source_id, published_ts, fetched_ts, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
+                    (art.id, art.url, art.source_id, pub_ts, fetch_ts, art.model_dump_json()),
                 )
                 if cur.rowcount > 0:
                     added += 1

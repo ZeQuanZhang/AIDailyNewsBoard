@@ -8,6 +8,8 @@ services:
   wewe-rss:
     image: cooderl/wewe-rss-sqlite:latest
     container_name: ai-observer-wewe-rss
+    profiles:
+      - rss-bridge
     restart: unless-stopped
     mem_limit: 160m
     ports:
@@ -37,7 +39,7 @@ services:
       - APP_HOST=0.0.0.0
       - APP_PORT=8787
       - DATA_DIR=/app/data
-      - WEWE_RSS_BASE_URL=${WEWE_RSS_BASE_URL:-http://wewe-rss:4000}
+      - WEWE_RSS_BASE_URL=${WEWE_RSS_BASE_URL:-}
     volumes:
       - ../data:/app/data
     networks:

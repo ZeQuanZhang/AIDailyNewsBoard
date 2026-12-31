@@ -152,11 +152,17 @@ log_info "[完成] ${CURRENT_STAGE}"
 # ------------------------------------------------------------------------------
 CURRENT_STAGE="阶段 4/5：切换与启动服务容器组"
 log_info "[开始] ${CURRENT_STAGE}"
-log_info "【操作员须知】即将自动重建并切换 ai-observer-wewe-rss 与 ai-observer-api 服务容器组。"
-log_info "【操作员须知】预期状态：旧 ai-observer-* 容器短暂停止并由本脚本自动拉起新实例；宿主机其他无关业务容器不受触碰。"
+PROFILE_ARGS=()
+if [[ "${WEWE_RSS_BASE_URL:-}" == *"wewe-rss"* ]]; then
+  PROFILE_ARGS=(--profile rss-bridge)
+  log_info "【操作员须知】检测到已配置本地 rss-bridge 源，即将同步启动 ai-observer-wewe-rss 与 ai-observer-api。"
+else
+  log_info "【操作员须知】即将自动重建并切换 ai-observer-api 主服务容器（可选 rss-bridge 未启用）。"
+fi
+log_info "【操作员须知】预期状态：旧容器短暂停止并由本脚本自动拉起新实例；宿主机其他无关业务容器不受触碰。"
 log_info "【操作员须知】自动流程仍在运行，请保持当前状态，切勿手动启动或干预脚本正在切换的容器；仅当脚本输出[失败]后才需人工介入。"
 
-docker compose -f "${COMPOSE_FILE}" up -d --remove-orphans >>"${LOG_FILE}" 2>&1
+docker compose -f "${COMPOSE_FILE}" "${PROFILE_ARGS[@]}" up -d >>"${LOG_FILE}" 2>&1
 log_info "[完成] ${CURRENT_STAGE}（容器组已下发启动指令）"
 
 # ------------------------------------------------------------------------------

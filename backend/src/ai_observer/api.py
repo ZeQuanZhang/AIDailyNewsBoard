@@ -11,10 +11,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
+import logging
 import secrets
+import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +41,56 @@ from ai_observer.sources_seed import build_default_sources
 from ai_observer.storage import ObserverStore
 
 bearer_scheme = HTTPBearer(auto_error=False)
+logger = logging.getLogger("ai_observer.api")
+
+INSECURE_PLACEHOLDER_TOKENS = {
+    "",
+    "change-me",
+    "change-me-to-a-strong-random-token",
+}
+ALICLOUD_CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+
+
+def validate_public_source_url(raw_url: str) -> str:
+    """校验用户自定义信源 URL 为公开互联网地址，阻断指向内网、回环及云厂商元数据端点的 SSRF 请求。"""
+    cleaned = raw_url.strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="信源链接必须为合法的 http:// 或 https:// 地址")
+    host = parsed.hostname.lower()
+    if host in {"localhost", "0.0.0.0"} or host.endswith((".local", ".internal", ".localhost")):
+        raise HTTPException(status_code=400, detail="安全限制：禁止添加指向本机或内网域名的自定义信源")
+
+    def _check_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
+        """拦截私有网段、回环网段、链路本地元数据（169.254/16）与运营商级内网元数据（100.64/10）。"""
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or (isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in ALICLOUD_CGNAT_NET)
+        ):
+            raise HTTPException(status_code=400, detail="安全限制：自定义信源禁止指向私有内网或云元数据地址")
+
+    try:
+        _check_ip(ipaddress.ip_address(host))
+        return cleaned
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return cleaned
+    for info in infos:
+        addr_str = str(info[4][0]).split("%")[0]
+        try:
+            _check_ip(ipaddress.ip_address(addr_str))
+        except ValueError:
+            continue
+    return cleaned
 
 
 class TriggerPublishRequest(BaseModel):
@@ -57,6 +111,12 @@ def create_app(
 ) -> FastAPI:
     """构建并配置带定时调度生命周期与鉴权保护的 FastAPI 应用实例。"""
     cfg = settings or load_settings()
+    effective_token = cfg.app_api_token.strip()
+    if effective_token in INSECURE_PLACEHOLDER_TOKENS:
+        effective_token = secrets.token_urlsafe(24)
+        logger.warning(
+            "安全告警：检测到 APP_API_TOKEN 仍为模板默认值，已自动启用单次随机保护密钥；请在 .env 中配置固定强密钥"
+        )
     data_dir, pdf_dir = cfg.ensure_dirs()
     store = ObserverStore(data_dir / "observer.db")
     store.seed_sources(build_default_sources())
@@ -99,7 +159,7 @@ def create_app(
         elif token_q and request.url.path.endswith("/pdf"):
             candidate = token_q.strip()
 
-        if not candidate or not secrets.compare_digest(candidate, cfg.app_api_token):
+        if not candidate or not secrets.compare_digest(candidate, effective_token):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="访问密钥无效或缺失",
@@ -204,10 +264,8 @@ def create_app(
 
     @app.post("/api/sources", response_model=SourceConfig, dependencies=[Depends(verify_token)])
     async def add_custom_source(req: SourceCreateRequest) -> SourceConfig:
-        """由手机客户端新增一个自定义 RSS 或网页列表信源。"""
-        url_clean = req.url.strip()
-        if not url_clean.startswith(("http://", "https://")):
-            raise HTTPException(status_code=400, detail="信源链接必须以 http:// 或 https:// 开头")
+        """由手机客户端新增一个自定义公开 RSS 或网页列表信源（含内网与云元数据 SSRF 阻断）。"""
+        url_clean = validate_public_source_url(req.url)
         short_hash = hashlib.sha256(url_clean.encode("utf-8")).hexdigest()[:8]
         new_src = SourceConfig(
             id=f"custom-{short_hash}",

@@ -7,4 +7,4 @@
 5. **禁消音与微妥协**：禁止新增 `# noqa`、`# type: ignore`、`@ts-ignore`、`eslint-disable` 消音注释；有意识的工程微妥协必须标注 `shortcut: <上限与改造触发条件>`。
 6. **模型与文风红线**：Google SDK 仅允许 `google-genai >= 3.8.0` 及当代模型（如 `gemini-4-neon`、`gemini-4-carbon`、`gemini-helium`），严禁已废弃的 `gemini-2.*`/`1.*`；正文输出与代码文档严禁先否定后纠正的 AI 套话句式与段尾免责补丁。
 7. **克制测试**：通过 `scripts/guard_check.py` 做静态门禁，通过 `backend/tests/test_e2e_sandbox.py` 临时沙箱做真实全链路验收，禁止堆砌臃肿 Mock 单测。
-8. **密钥安全**：严禁将真实 API Key、服务器密码或代理订阅 Token 写入 Git 追踪文件。
+8. **密钥安全**：严禁将真实 API Key、服务器密码或私有访问凭据写入 Git 追踪文件。

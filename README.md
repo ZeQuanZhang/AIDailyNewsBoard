@@ -6,6 +6,7 @@
     <a href="https://github.com/ZeQuanZhang/AIDailyNewsBoard/releases/latest">下载安卓APK</a> ·
     <a href="#快速上手">服务端部署</a> ·
     <a href="docs/notes/000-constitution.md">架构决策记录</a> ·
+    <a href="SECURITY.md">安全基线</a> ·
     <a href="#免责声明">免责声明</a> ·
     <a href="LICENSE">MIT协议</a>
   </p>
@@ -13,7 +14,7 @@
 
 ---
 
-平时用通用聊天软件设个定时任务搜AI新闻，跑几天就会遇到几个绕不开的毛病：搜索引擎对几小时内刚发的快讯收录滞后，抓不到微信公众号全文，到了晚报又会把当天早报已经写过的隔夜海外新闻翻出来炒冷饭，而且单次对话既要搜又要写还要画图，条数一多后半段就会偷懒缩成两三句话的简讯。这个项目把信源直采、SQLite跨期状态库、分级小批次写稿和Python矢量制图拆成一套自托管后台，再配一个直连自家服务器的安卓客户端，方便上下班路上单手刷报。
+平时用通用聊天软件设个定时任务搜AI新闻，跑几天就会遇到几个绕不开的毛病：搜索引擎对几小时内刚发的快讯收录滞后，没法直接拉取自建RSS订阅源，到了晚报又会把当天早报已经写过的隔夜国际新闻翻出来炒冷饭，而且单次对话既要搜又要写还要画图，条数一多后半段就会偷懒缩成两三句话的简讯。这个项目把公开信源直采、SQLite跨期状态库、分级小批次写稿和Python矢量制图拆成一套自托管后台，再配一个直连自家服务器的安卓客户端，方便上下班路上单手刷报。
 
 ## 手机端读报与编务界面
 
@@ -63,7 +64,7 @@
   <sub>图5当期Token账单与三协议模型热切换台</sub>
 </p>
 
-切到设置页的模型与加印台，上方直接展示最近一期的官方`Input`、`Output`与`Thinking`耗量及折算金额，下方的初筛槽和主编槽各自独立配置，原生支持Google Gemini、OpenAI通用兼容协议与Anthropic Claude协议。想切到DeepSeek、阿里百炼千问、Kimi或自家内网的OneAPI与vLLM网关时，把通道选成OpenAI或Claude并填上对应的`Base URL`、模型名和密钥点保存就行，不用重启后端容器，国内API域名与本地网段会自动绕开海外代理直连；使用Google通道时后台默认启用分级调度，头版保留`gemini-4-neon`高思考深度，高分重磅稿降为低思考，其余常规单源稿自动分给`gemini-helium`去跑官方5折的Flex弹性通道，整刊开销能压低四分之三左右，成稿入库前还会过一遍`style_guard.py`把常见的AI转折套话和段尾免责废话拦掉重写。
+切到设置页的模型与加印台，上方直接展示最近一期的官方`Input`、`Output`与`Thinking`耗量及折算金额，下方的初筛槽和主编槽各自独立配置，原生支持Google Gemini、OpenAI通用兼容协议与Anthropic Claude协议。想切到DeepSeek、阿里百炼千问、Kimi或自家内网的OneAPI与vLLM网关时，把通道选成OpenAI或Claude并填上对应的`Base URL`、模型名和密钥点保存就行，不用重启后端容器，国内常见API域名与内网网段默认直接连接不走代理；使用Google通道时后台默认启用分级调度，头版保留`gemini-4-neon`高思考深度，高分重磅稿降为低思考，其余常规单源稿自动分给`gemini-helium`去跑官方5折的Flex弹性通道，整刊开销能压低四分之三左右，成稿入库前还会过一遍`style_guard.py`把常见的AI转折套话和段尾免责废话拦掉重写。
 
 ---
 
@@ -80,7 +81,7 @@ cp .env.example .env
 python3 -c "import secrets; print('APP_API_TOKEN=' + secrets.token_urlsafe(24))"
 ```
 
-打开`.env`把生成的`APP_API_TOKEN`填进去，再按你手头有的账号填好`GEMINI_API_KEY`、`OPENAI_API_KEY`（配合`OPENAI_BASE_URL`可接DeepSeek等兼容接口）或`ANTHROPIC_API_KEY`。如果主机在境内且需要抓取海外RSS或请求海外模型接口，在`OUTBOUND_PROXY_URL`里填上标准HTTP或SOCKS代理地址（国内信源和国内模型接口始终直连）；平时只用手机App看报不需要服务端额外排版A4版PDF的话，顺手把`ENABLE_PDF_RENDER=false`改掉能省点CPU和磁盘，改完直接跑部署脚本：
+打开`.env`把生成的`APP_API_TOKEN`填进去（服务端启动时会拦截未修改的模板占位值防止公网弱口令裸奔），再按你手头有的账号填好`GEMINI_API_KEY`、`OPENAI_API_KEY`（配合`OPENAI_BASE_URL`可接DeepSeek等兼容接口）或`ANTHROPIC_API_KEY`。部署主机若处于企业内网网关或受限网络环境下，可在`OUTBOUND_PROXY_URL`里配置标准HTTP或SOCKS出站代理地址（直连环境留空即可）；平时只用手机App看报不需要服务端额外排版A4版PDF的话，顺手把`ENABLE_PDF_RENDER=false`改掉能省点CPU和磁盘，改完直接跑部署脚本：
 
 ```bash
 ./deploy/deploy.sh
@@ -94,15 +95,9 @@ docker exec -it ai-observer-api ai-observer publish --type evening
 ```
 
 <details>
-<summary>接入微信公众号全文源（可选，不订公众号可跳过）</summary>
+<summary>接入外部自建Atom/RSS桥接源（可选，默认关闭）</summary>
 
-随Compose一起启动的`wewe-rss`容器只绑在宿主机回环地址`127.0.0.1:4000`，不对外网暴露端口。首次添加公众号时在自己电脑终端开一条临时SSH本地转发：
-
-```bash
-ssh -L 4000:127.0.0.1:4000 root@<你的服务器IP>
-```
-
-本机浏览器打开`http://127.0.0.1:4000`，授权码填`.env`里的`APP_API_TOKEN`，扫码登录微信读书账号后把新智元、硅星人Pro、数字生命卡兹克等想看的公众号加进去，关掉SSH隧道后服务端每小时会自动同步新文章。
+默认部署仅启动主服务容器`ai-observer-api`拉取公开RSS与技术站点。如确有个人阅读需要接入自建Atom/RSS桥接服务（例如Compose文件中置于`rss-bridge`可选Profile下的`wewe-rss`，仅绑定宿主机回环`127.0.0.1:4000`不对外网暴露），可在`.env`填入`WEWE_RSS_BASE_URL=http://wewe-rss:4000`后重新运行`./deploy/deploy.sh`，首次配置通过`ssh -L 4000:127.0.0.1:4000 root@<你的服务器IP>`在本地浏览器访问`http://127.0.0.1:4000`完成初始化，使用时请严格遵守对应第三方平台的服务协议与频率限制。
 
 </details>
 
@@ -137,6 +132,7 @@ cd .. && python3 scripts/guard_check.py
 ```text
 .
 ├── AGENTS.md                         # 工程规范硬约束（单文件<=450行、中文注释、零消音注释）
+├── SECURITY.md                       # 自托管公网安全基线与信源移除反馈通道说明
 ├── .env.example                      # 环境变量与三协议模型配置模板
 ├── docs/
 │   ├── assets/                       # 应用图标与移动端实机比例界面截图
@@ -159,4 +155,4 @@ cd .. && python3 scripts/guard_check.py
 
 本项目仅供个人学习、信息检索技术研究与非商业交流使用，严禁用于商业售卖、付费订阅分发、搭建公开资讯镜像站或任何其它营利活动。仓库与安装包仅提供空壳自托管软件源码，作者不运营任何中心化新闻服务，不存储或分发任何第三方媒体稿件，也不包含任何网络代理软件或绕过网站付费墙、登录鉴权与反爬限制的功能。
 
-使用者在自行部署时须严格遵守各目标站点的`robots.txt`协议、用户服务条款与著作权声明，保持低频克制的拉取间隔，不得干扰目标站点正常访问，所抓取公开资讯与摘要的著作权均归原媒体及原作者所有。使用者应自行确保部署主机、网络访问方式及所调用的大模型服务符合所在国家或地区的法律法规，因不当部署、滥用抓取或违规二次传播引发的一切纠纷与法律责任均由使用者自行承担，与项目作者无关。源码中的初始信源清单仅作公开RSS与资讯列表配置示例，若相关站点或权利人不希望出现在默认示例配置中，请通过Issue告知，收到后会及时移除；项目源码基于[MIT License](LICENSE)开源。
+使用者在自行部署时须严格遵守各目标站点的`robots.txt`协议、用户服务条款与著作权声明，采集器默认使用透明标识`AIDailyNewsBoard/0.1`、自动校验站点`robots.txt`、跳过已入库链接二次回源并定期清理超过14天的临时原始正文缓存，所抓取公开资讯与摘要的著作权均归原媒体及原作者所有。使用者应自行确保部署主机、网络访问方式及所调用的大模型服务符合所在国家或地区的法律法规，因不当部署、关闭合规开关、滥用抓取或违规二次传播引发的一切纠纷与法律责任均由使用者自行承担，与项目作者无关。源码中的初始信源清单仅作公开RSS与资讯列表配置示例，若相关站点或权利人不希望出现在默认示例配置中，请通过仓库的信源移除Issue模板告知，收到后会及时移除；公网部署安全基线见[SECURITY.md](SECURITY.md)，项目源码基于[MIT License](LICENSE)开源。
