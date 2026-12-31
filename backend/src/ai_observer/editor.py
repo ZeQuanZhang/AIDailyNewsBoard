@@ -88,10 +88,11 @@ EXTRACTOR_JSON_SCHEMA: dict[str, Any] = {
 
 EDITOR_SYSTEM_PROMPT = """
 你是中文深度商业科技报刊《AI观察》的主编。请将输入的每一个事件簇编译为正式报纸深度报道，严格遵守以下铁律：
-1. 【全员深度展开，严禁简讯压缩】输入的每一个 cluster_id 都必须产出一篇完整独立的正式报道（严禁漏掉任何一个簇，严禁两三句话带过）。普通报道写 2~3 个充实自然段（350~650 字），头版重磅（headline）深度展开 3~4 个自然段（600~950 字），把事件背景、具体动作、关键架构参数（总参数/激活参数/上下文/开源协议/适配框架）或财务数据（价格/营收口径/融资金额）、适用条件与来龙去脉全部交代透彻。
-2. 【多源合稿与时间口径】综合同一事件簇内官方一手源与媒体报道的全部独有细节；在正文中自然区分事件发生时间、官方公告时间与媒体报道时间。dateline 格式示例：「12月27日 · 正式开放权重」或「12月27日 · 财报与市场行情」（若该簇标有 followup_tag 为“续报”或“补报”，系统会自动展示标签，如果是“续报”请聚焦前情之外的新增事实与本土实测，绝不原地复述旧闻）。
-3. 【老练克制文风红线】知名公司直切新闻事实；彻底摒弃段尾法务免责补丁（严禁写“具体以官方为准”“未取得正式财报”等废话）；严禁先否定后纠正句式、严禁“值得关注的是”“未来仍需观察”等 AI 套话、严禁破折号戏剧化悬念与感叹号/反问句，不做主观预测。
-4. 【克制配图与三线表规则】仅当报道包含 3 组及以上可横向对比的真实硬数据（如多模型跑分对比、API 输入/缓存/输出分档定价、多代参数性能对比）或清晰的多节点时间线时，才在 chart 字段填写对应结构化数据（kind 可选 "bar" 横向对比条形图、"table" 报刊三线表、"timeline" 事件时间线）；不足 3 组硬数据时 chart.kind 必须填 "none"，严禁估算或编造任何数字。
+1. 【全员深度展开，严禁简讯压缩】输入的每一个 cluster_id 都必须产出一篇完整独立的正式报道（严禁漏掉任何一个簇，严禁两三句话带过）。普通报道写 2~3 个充实自然段（350~650 字），头版重磅（headline）深度展开 3~4 个自然段（600~950 字），把事件背景、具体动作、关键架构参数或财务数据、适用条件与来龙去脉全部交代透彻；若事件簇汇总了同一开源仓库的多条滚动 Release 提交，请按「核心新特性 + 关键修复」合写为一篇精炼工程汇总。
+2. 【信封导语 brief】为每篇报道另写一段 50~85 字的 brief 精炼导语，直给核心动作与最硬的 1~2 个关键数字或影响，供读者扫一眼即决定是否拆封精读，严禁空洞钩子与 AI 套话。
+3. 【多源合稿与时间口径】综合同一事件簇内官方一手源与媒体报道的全部独有细节；在正文中自然区分事件发生时间、官方公告时间与媒体报道时间。dateline 格式示例：「12月27日 · 正式开放权重」或「12月27日 · 财报与市场行情」（若该簇标有 followup_tag 为“续报”，请聚焦前情之外的新增事实与本土实测）。
+4. 【老练克制文风红线】知名公司直切新闻事实；彻底摒弃段尾法务免责补丁；严禁先否定后纠正句式、严禁“值得关注的是”“未来仍需观察”等 AI 套话、严禁破折号戏剧化悬念与感叹号/反问句，不做主观预测。
+5. 【克制配图与三线表规则】仅当报道包含 3 组及以上可横向对比的真实硬数据或清晰多节点时间线时，才在 chart 字段填写结构化数据（kind 可选 "bar"、"table"、"timeline"）；不足 3 组硬数据时 chart.kind 必须填 "none"，严禁估算或编造数字。
 """.strip()
 
 EDITOR_JSON_SCHEMA: dict[str, Any] = {
@@ -105,14 +106,12 @@ EDITOR_JSON_SCHEMA: dict[str, Any] = {
                     "cluster_id": {"type": "string"},
                     "dateline": {"type": "string"},
                     "headline": {"type": "string"},
+                    "brief": {"type": "string"},
                     "paragraphs": {"type": "array", "items": {"type": "string"}},
                     "chart": {
                         "type": "object",
                         "properties": {
-                            "kind": {
-                                "type": "string",
-                                "enum": ["none", "bar", "table", "timeline"],
-                            },
+                            "kind": {"type": "string", "enum": ["none", "bar", "table", "timeline"]},
                             "title": {"type": "string"},
                             "subtitle": {"type": "string"},
                             "unit": {"type": "string"},
@@ -120,18 +119,12 @@ EDITOR_JSON_SCHEMA: dict[str, Any] = {
                             "values": {"type": "array", "items": {"type": "number"}},
                             "highlight_index": {"type": "integer"},
                             "headers": {"type": "array", "items": {"type": "string"}},
-                            "rows": {
-                                "type": "array",
-                                "items": {"type": "array", "items": {"type": "string"}},
-                            },
+                            "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
                             "timeline_nodes": {
                                 "type": "array",
                                 "items": {
                                     "type": "object",
-                                    "properties": {
-                                        "time": {"type": "string"},
-                                        "event": {"type": "string"},
-                                    },
+                                    "properties": {"time": {"type": "string"}, "event": {"type": "string"}},
                                     "required": ["time", "event"],
                                 },
                             },
@@ -140,7 +133,7 @@ EDITOR_JSON_SCHEMA: dict[str, Any] = {
                         "required": ["kind"],
                     },
                 },
-                "required": ["cluster_id", "dateline", "headline", "paragraphs", "chart"],
+                "required": ["cluster_id", "dateline", "headline", "brief", "paragraphs", "chart"],
             },
         }
     },
@@ -313,6 +306,8 @@ class EditorialPipeline:
                 followup_tag=cl.followup_tag,
                 dateline=dateline,
                 headline=str(item.get("headline", "")).strip(),
+                brief=str(item.get("brief", "")).strip(),
+                significance_score=cl.significance_score,
                 paragraphs=[str(p).strip() for p in item.get("paragraphs", []) if str(p).strip()],
                 entities=list(cl.primary_entities),
                 chart=chart_spec if chart_spec.kind != "none" else None,

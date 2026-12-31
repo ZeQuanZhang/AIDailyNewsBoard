@@ -7,6 +7,7 @@
 
 export type EditionType = 'morning' | 'evening';
 export type DimensionKey = 'headline' | 'intl_tech' | 'cn_tech' | 'intl_biz' | 'cn_biz';
+export type ChannelFilter = 'all' | DimensionKey;
 export type LLMProvider = 'google' | 'openai' | 'anthropic';
 export type PrimaryTab = 'reader' | 'analytics' | 'archive' | 'settings';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -26,6 +27,8 @@ export interface CompiledStory {
   followup_tag: '' | '续报' | '补报';
   dateline: string;
   headline: string;
+  brief?: string;
+  significance_score?: number;
   paragraphs: string[];
   entities?: string[];
   visual_html: string;

@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
-  BookmarkedClipping, CompiledStory, ConnectionSettings, DimensionKey,
+  BookmarkedClipping, ChannelFilter, CompiledStory, ConnectionSettings,
   EditionSummary, NewspaperEdition, PrimaryTab, ReaderPreferences,
 } from './types';
 import { findCounterpartEdition } from './types';
@@ -48,9 +48,8 @@ export function App() {
   const [readSet, setReadSet] = useState<Set<string>>(() => loadReadStorySet());
   const [clippings, setClippings] = useState<BookmarkedClipping[]>(() => loadClippings());
   const [progressPct, setProgressPct] = useState(0);
-  const [activeDimension, setActiveDimension] = useState<DimensionKey>('headline');
+  const [activeChannel, setActiveChannel] = useState<ChannelFilter>('all');
   const [focusStoryId, setFocusStoryId] = useState('');
-  const [jumpDimSignal, setJumpDimSignal] = useState<{ dim: DimensionKey; seq: number } | null>(null);
 
   const readerBackRef = useRef<(() => boolean) | null>(null);
   const activeTabRef = useRef<PrimaryTab>(activeTab);
@@ -185,11 +184,15 @@ export function App() {
   const openEditionAndOptionalStory = useCallback(
     async (editionId: string, targetStoryId = '') => {
       switchPrimaryTab('reader');
+      if (targetStoryId) {
+        setActiveChannel('all');
+      }
       if (edition?.id === editionId) {
         if (targetStoryId) setFocusStoryId(targetStoryId);
         return;
       }
 
+      setActiveChannel('all');
       const cached = await getCachedEdition(editionId);
       if (cached) {
         setEdition(cached);
@@ -209,11 +212,10 @@ export function App() {
   );
 
   /**
-   * 接收读报引擎上报的实时阅读百分比与当前板块。
+   * 接收读报引擎上报的实时频道进度百分比。
    */
-  const handleProgressUpdate = useCallback((pct: number, activeDim: DimensionKey) => {
+  const handleProgressUpdate = useCallback((pct: number) => {
     setProgressPct(pct);
-    setActiveDimension(activeDim);
   }, []);
 
   /**
@@ -270,11 +272,11 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-paper)] text-[var(--text-ink)]">
-      {/* 读报主舞台：固定铺满视口高度减去底部 52px 主导航，消除外层滚动与内层刷报打架 */}
+      {/* 读报主舞台：锁定视口高度减去底部 52px 主导航且不创建 fixed 层叠上下文，确保拆封信纸与抽屉全屏盖过底栏 */}
       <div
         className={
           activeTab === 'reader'
-            ? 'fixed inset-x-0 top-0 bottom-[calc(52px+env(safe-area-inset-bottom))] flex flex-col bg-[var(--bg-paper)]'
+            ? 'h-[calc(100dvh-52px-env(safe-area-inset-bottom))] overflow-hidden flex flex-col bg-[var(--bg-paper)]'
             : 'hidden'
         }
       >
@@ -283,7 +285,7 @@ export function App() {
           counterpartEdition={counterpartEdition}
           conn={conn}
           refreshing={refreshing}
-          activeDimension={activeDimension}
+          activeChannel={activeChannel}
           onSelectEdition={(id) => {
             void triggerLightHaptic();
             void openEditionAndOptionalStory(id);
@@ -292,7 +294,10 @@ export function App() {
             void triggerLightHaptic();
             void syncLatestData(conn, true);
           }}
-          onJumpDimension={(dim) => setJumpDimSignal({ dim, seq: Date.now() })}
+          onSelectChannel={(ch) => {
+            void triggerLightHaptic();
+            setActiveChannel(ch);
+          }}
         />
 
         {loading && !edition && (
@@ -320,14 +325,13 @@ export function App() {
           <EditionReader
             edition={edition}
             conn={conn}
+            activeChannel={activeChannel}
             tocOpen={tocOpen}
             onSetTocOpen={setTocOpen}
             readSet={readSet}
             clippings={clippings}
             focusStoryId={focusStoryId}
             onClearFocusStory={() => setFocusStoryId('')}
-            jumpDimensionSignal={jumpDimSignal}
-            onRefreshLatest={() => void syncLatestData(conn, true)}
             onMarkRead={handleMarkStoryRead}
             onToggleClipping={handleToggleClipping}
             onJumpCrossEditionStory={(edId, stId) =>

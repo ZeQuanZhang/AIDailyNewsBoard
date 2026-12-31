@@ -30,6 +30,14 @@ METRIC_SIGNAL_RE = re.compile(
     r"(\d+(?:\.\d+)?\s*(?:%|亿|万|美元|元|日元|B|T|GB|GiB|Token/s|FLOPs|倍|毫秒|ms))",
     re.IGNORECASE,
 )
+GITHUB_RELEASE_REPO_RE = re.compile(r"github\.com/([^/]+/[^/]+)/releases(?:/|$)", re.IGNORECASE)
+ROLLING_BUILD_TAG_RE = re.compile(r"/releases/tag/b\d{4,}", re.IGNORECASE)
+
+
+def _extract_github_release_repo(url: str) -> str:
+    """识别 GitHub Release 链接对应的「owner/repo」标识，用于同窗口高频滚动构建自动合簇。"""
+    m = GITHUB_RELEASE_REPO_RE.search(url or "")
+    return m.group(1).lower() if m else ""
 
 STOP_LATIN = {
     "the", "and", "for", "with", "from", "that", "this", "new", "how", "its",
@@ -255,9 +263,13 @@ def cluster_and_reconcile_events(
 
     raw_clusters: list[dict] = []
     for art, card, shingles, vec in valid_items:
+        release_repo = _extract_github_release_repo(art.url)
         best_idx = -1
         best_sim = 0.0
         for idx, cl in enumerate(raw_clusters):
+            if release_repo and cl["release_repo"] == release_repo:
+                best_idx = idx
+                break
             sim = combined_event_similarity(shingles, cl["shingles"], vec, cl["vec"])
             threshold = 0.72 if (vec and cl["vec"]) else 0.30
             if sim >= threshold and sim > best_sim:
@@ -278,6 +290,7 @@ def cluster_and_reconcile_events(
                     "shingles": set(shingles),
                     "vec": vec,
                     "score": card.significance_score,
+                    "release_repo": release_repo,
                 }
             )
 
@@ -361,8 +374,14 @@ def cluster_and_reconcile_events(
                 followup_tag = "补报"
 
         cid = hashlib.sha256(lead_art.url.encode("utf-8")).hexdigest()[:12]
-        # 综合多源报道热度微调重要度，用于遴选头版重磅
-        effective_score = min(10, group["score"] + (1 if len(group_arts) >= 3 else 0))
+        # 综合多源报道热度微调重要度；同仓库高频滚动构建（如 llama.cpp b13xxx）归入工程尾区不挤占头版
+        is_rolling_release = bool(group["release_repo"]) and all(
+            ROLLING_BUILD_TAG_RE.search(a.url) for a in group_arts
+        )
+        if is_rolling_release:
+            effective_score = min(group["score"], 4)
+        else:
+            effective_score = min(10, group["score"] + (1 if len(group_arts) >= 3 else 0))
         region = "cn" if any(c.region == "cn" for c in group_cards) and lead_card.region == "cn" else lead_card.region
         dimension = map_to_dimension(region, lead_card.track, is_top_lead=False)
 

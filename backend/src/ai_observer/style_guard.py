@@ -111,6 +111,8 @@ def normalize_typography_punctuation(text: str) -> str:
 async def enforce_story_style(story: CompiledStory, router: "LLMRouter | None" = None) -> CompiledStory:
     """执行报道文风质检；若发现违规且传入了路由器，自动打回主编模型做去腔调平实重写。"""
     story.headline = normalize_typography_punctuation(story.headline).rstrip("。")
+    if story.brief:
+        story.brief = normalize_typography_punctuation(story.brief)
     story.paragraphs = [normalize_typography_punctuation(p) for p in story.paragraphs if p.strip()]
 
     violations = inspect_story_style(story.headline, story.paragraphs)

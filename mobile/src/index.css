@@ -76,6 +76,40 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+/* 报刊情报信封卡片细腻立体纸感与点击按压回弹 */
+.envelope-card {
+  box-shadow:
+    0 12px 28px -12px rgba(15, 23, 42, 0.14),
+    0 2px 6px -1px rgba(15, 23, 42, 0.06);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] .envelope-card {
+  box-shadow:
+    0 16px 34px -10px rgba(2, 6, 23, 0.62),
+    0 2px 8px -1px rgba(2, 6, 23, 0.45);
+}
+
+/* 拆封信纸飞出展开与收起归位的 GPU 硬件合成动效 */
+.letter-sheet-backdrop {
+  transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.letter-sheet-panel {
+  will-change: transform, opacity;
+  transition:
+    transform 300ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-radius 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.letter-sheet-closing {
+  transition:
+    transform 210ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 190ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 .newspaper-serif {
   font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif", "Droid Serif", Georgia, serif;
 }

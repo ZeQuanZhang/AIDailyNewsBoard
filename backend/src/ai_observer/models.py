@@ -165,6 +165,8 @@ class CompiledStory(BaseModel):
     followup_tag: FollowupTag = ""
     dateline: str
     headline: str
+    brief: str = ""
+    significance_score: int = Field(default=5, ge=1, le=10)
     paragraphs: list[str]
     entities: list[str] = Field(default_factory=list)
     chart: ChartSpec | None = None

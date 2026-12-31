@@ -1,15 +1,16 @@
 /**
  * 抖音风格极简单行顶部频道条组件。
  *
- * 全程仅占 44px 单行高度，绝不侵占正文阅读视口：
+ * 全程仅占 44px 单行高度，绝不侵占信封卡片视口：
  * 1. 左侧轻量「早报 / 晚报」文字切换。
- * 2. 中间横向滑动的五大板块频道（刷到哪一版自动居中高亮，点击空降该版第 1 篇）。
+ * 2. 中间横向滑动频道条：默认「精选」（全刊按含金量全局降序），右侧提供四大板块按需筛选。
  * 3. 右侧克制「PDF」入口与刷新图标。
  */
 
 import { useEffect } from 'react';
 import { Browser } from '@capacitor/browser';
 import type {
+  ChannelFilter,
   ConnectionSettings,
   DimensionKey,
   EditionSummary,
@@ -24,31 +25,39 @@ interface MastheadProps {
   counterpartEdition: EditionSummary | null;
   conn: ConnectionSettings;
   refreshing: boolean;
-  activeDimension: DimensionKey;
+  activeChannel: ChannelFilter;
   onSelectEdition: (editionId: string) => void;
   onRefreshLatest: () => void;
-  onJumpDimension: (dim: DimensionKey) => void;
+  onSelectChannel: (channel: ChannelFilter) => void;
 }
 
 /**
- * 渲染极简单行早晚刊与五大板块频道悬浮顶栏。
+ * 返回频道过滤项的中文短名称（供顶栏与信封眉标共用）。
+ */
+export function getChannelLabel(channel: ChannelFilter): string {
+  if (channel === 'all') return '精选';
+  return DIMENSION_META[channel].shortCn;
+}
+
+/**
+ * 渲染极简单行早晚刊与含金量频道筛选顶栏。
  */
 export function Masthead({
   edition,
   counterpartEdition,
   conn,
   refreshing,
-  activeDimension,
+  activeChannel,
   onSelectEdition,
   onRefreshLatest,
-  onJumpDimension,
+  onSelectChannel,
 }: MastheadProps) {
   useEffect(() => {
-    const el = document.getElementById(`reel-dim-tab-${activeDimension}`);
+    const el = document.getElementById(`reel-channel-tab-${activeChannel}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
-  }, [activeDimension]);
+  }, [activeChannel]);
 
   /**
    * 调用系统浏览器或下载器打开当期 A4 印刷版 PDF。
@@ -58,11 +67,16 @@ export function Masthead({
     await Browser.open({ url: buildEditionPdfUrl(conn, edition.id) });
   }
 
-  const availableDims: DimensionKey[] = [];
+  const channelTabs: { key: ChannelFilter; label: string }[] = [];
   if (edition) {
+    channelTabs.push({ key: 'all', label: '精选' });
     for (const key of getDimensionOrder(edition.edition_type)) {
+      if (key === 'headline') continue;
       if (edition.stories.some((s) => s.dimension === key)) {
-        availableDims.push(key);
+        channelTabs.push({
+          key: key as DimensionKey,
+          label: DIMENSION_META[key].shortCn,
+        });
       }
     }
   }
@@ -113,26 +127,27 @@ export function Masthead({
           </span>
         )}
 
-        {/* 中部：五大板块横向频道条 */}
+        {/* 中部：精选（全局含金量降序）+ 四大板块横向频道筛选条 */}
         <nav
-          aria-label="板块频道切换"
+          aria-label="频道与板块筛选"
           className="flex-1 min-w-0 flex items-center gap-3.5 overflow-x-auto no-scrollbar text-xs"
         >
-          {availableDims.map((key) => {
-            const isActive = key === activeDimension;
+          {channelTabs.map((tab) => {
+            const isActive = tab.key === activeChannel;
             return (
               <button
-                key={key}
-                id={`reel-dim-tab-${key}`}
+                key={tab.key}
+                id={`reel-channel-tab-${tab.key}`}
+                data-testid={`channel-tab-${tab.key}`}
                 type="button"
-                onClick={() => onJumpDimension(key)}
+                onClick={() => onSelectChannel(tab.key)}
                 className={`relative h-11 shrink-0 flex items-center whitespace-nowrap transition-colors ${
                   isActive
                     ? 'font-bold text-[var(--text-ink)]'
                     : 'text-[var(--text-muted)]'
                 }`}
               >
-                <span>{DIMENSION_META[key].shortCn}</span>
+                <span>{tab.label}</span>
                 {isActive && (
                   <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--accent-red)]" />
                 )}

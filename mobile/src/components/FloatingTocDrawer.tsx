@@ -43,6 +43,7 @@ export function FloatingTocDrawer({
   onSelectStoryIndex,
 }: FloatingTocDrawerProps) {
   const [filterMode, setFilterMode] = useState<TocFilterMode>('all');
+  const [dimFilter, setDimFilter] = useState<DimensionKey | 'all'>('all');
   const [showSearch, setShowSearch] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [scrubIdx, setScrubIdx] = useState<number | null>(null);
@@ -50,6 +51,7 @@ export function FloatingTocDrawer({
   useEffect(() => {
     if (!isOpen) {
       setScrubIdx(null);
+      setDimFilter('all');
       return;
     }
     const timer = window.setTimeout(() => {
@@ -90,6 +92,9 @@ export function FloatingTocDrawer({
   const filteredItems = useMemo(() => {
     const q = keyword.trim().toLowerCase();
     return items.filter(({ story }) => {
+      if (dimFilter !== 'all' && story.dimension !== dimFilter) {
+        return false;
+      }
       if (filterMode === 'unread' && readSet.has(`${edition.id}:${story.id}`)) {
         return false;
       }
@@ -102,22 +107,15 @@ export function FloatingTocDrawer({
       }
       return true;
     });
-  }, [edition.id, filterMode, items, keyword, readSet]);
+  }, [dimFilter, edition.id, filterMode, items, keyword, readSet]);
 
   if (!isOpen) return null;
 
   /**
-   * 在目录内平滑滚动至目标板块第一篇报道。
+   * 切换目录内的板块过滤标签（再次点击已激活标签即恢复全板块列表）。
    */
-  function scrollToDimensionInToc(firstIndex: number) {
-    setFilterMode('all');
-    setKeyword('');
-    window.setTimeout(() => {
-      const row = document.getElementById(`toc-story-row-${firstIndex}`);
-      if (row) {
-        row.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }, 30);
+  function toggleDimensionInToc(dim: DimensionKey) {
+    setDimFilter((cur) => (cur === dim ? 'all' : dim));
   }
 
   /**
@@ -139,7 +137,6 @@ export function FloatingTocDrawer({
     handlePickStory(target);
   }
 
-  const currentDim = items[activeIndex]?.story.dimension;
   const previewIndex = scrubIdx !== null ? scrubIdx : activeIndex;
   const previewItem = items[previewIndex];
 
@@ -255,12 +252,12 @@ export function FloatingTocDrawer({
           <span className="mx-1 text-[var(--border-rule)]">|</span>
 
           {dimensionGroups.map((g) => {
-            const isActive = g.key === currentDim && filterMode === 'all';
+            const isActive = dimFilter === g.key;
             return (
               <button
                 key={g.key}
                 type="button"
-                onClick={() => scrollToDimensionInToc(g.firstIndex)}
+                onClick={() => toggleDimensionInToc(g.key)}
                 className={`min-h-[30px] px-2 border font-medium shrink-0 whitespace-nowrap ${
                   isActive
                     ? 'border-[var(--accent-red)] text-[var(--accent-red)] font-bold'

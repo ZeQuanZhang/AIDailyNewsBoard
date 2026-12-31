@@ -21,10 +21,13 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debia
 WORKDIR /app
 
 COPY pyproject.toml /app/pyproject.toml
-COPY src /app/src
-
-RUN pip install -i https://mirrors.aliyun.com/pypi/simple/ --upgrade pip && \
+RUN mkdir -p /app/src/ai_observer && \
+    printf '"""占位包初始化，用于缓存第三方依赖层。"""\n' > /app/src/ai_observer/__init__.py && \
+    pip install -i https://mirrors.aliyun.com/pypi/simple/ --upgrade pip setuptools && \
     pip install -i https://mirrors.aliyun.com/pypi/simple/ .
+
+COPY src /app/src
+RUN pip install --no-deps --no-build-isolation .
 
 RUN mkdir -p /app/data/pdfs
 

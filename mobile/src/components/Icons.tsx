@@ -173,3 +173,26 @@ export function SearchIcon({ className = 'w-4 h-4' }: IconProps) {
     </svg>
   );
 }
+
+/**
+ * 拆封展信图标（用于信封封面底部拆封提示）。
+ */
+export function EnvelopeOpenIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" className={className} aria-hidden="true">
+      <path d="M3 10.5 12 4l9 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19v-8.5Z" strokeLinejoin="round" />
+      <path d="m3.5 10.8 8.5 5.4 8.5-5.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * 返回/收起左箭头图标（用于展开精读信纸顶栏）。
+ */
+export function ArrowLeftIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden="true">
+      <path d="M15 6l-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
